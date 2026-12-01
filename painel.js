@@ -185,7 +185,313 @@ const conteudoPrincipal = document.querySelector("#conteudo-principal");
 
 // Guardar o conteúdo original do painel
 const painelOriginal = conteudoPrincipal.innerHTML;
+// Consultar todos os registros com paginação
+async function buscarTodosRegistros(tabela, campos, usuarioId) {
+    const registros = [];
+    const limite = 500;
+    let inicio = 0;
 
+    while (true) {
+        const { data, error } = await supabaseClient
+            .from(tabela)
+            .select(campos)
+            .eq("user_id", usuarioId)
+            .order("id", { ascending: true })
+            .range(inicio, inicio + limite - 1);
+
+        if (error) {
+            return { data: null, error };
+        }
+
+        registros.push(...data);
+
+        if (data.length === 0) {
+            break;
+        }
+
+        inicio += data.length;
+    }
+
+    return { data: registros, error: null };
+}
+// Carregar indicadores do painel
+async function carregarIndicadoresPainel() {
+        const painelAtual = document.getElementById("vendas-hoje");
+
+    if (!painelAtual) return;
+
+    const { data: { user }, error } =
+        await supabaseClient.auth.getUser();
+
+    if (error || !user) {
+        console.error("Usuário não autenticado.");
+        return;
+    }
+    // Consultar produtos cadastrados
+const { data: produtos, error: erroProdutos } =
+    await buscarTodosRegistros(
+        "produtos",
+        "id, nome, quantidade, estoque_minimo",
+        user.id
+    );
+if (!painelAtual.isConnected) return;
+if (erroProdutos) {
+    console.error("Erro ao carregar produtos:", erroProdutos);
+    return;
+}
+    // Atualizar total de produtos cadastrados
+const totalProdutos = document.getElementById("total-produtos");
+
+if (totalProdutos) {
+    totalProdutos.textContent = produtos.length;
+}
+    // Identificar produtos com estoque baixo
+const produtosEstoqueBaixo = produtos.filter(produto =>
+    produto.quantidade <= produto.estoque_minimo
+);
+
+// Atualizar indicador de estoque baixo
+const estoqueBaixo = document.getElementById("estoque-baixo");
+
+if (estoqueBaixo) {
+    estoqueBaixo.textContent = produtosEstoqueBaixo.length + " itens";
+}
+    // Exibir alertas de estoque baixo
+const alertasEstoque = document.getElementById("alertas-estoque");
+
+if (alertasEstoque) {
+    alertasEstoque.replaceChildren();
+
+    if (produtosEstoqueBaixo.length === 0) {
+        alertasEstoque.textContent = "Nenhum alerta no momento.";
+    } else {
+        produtosEstoqueBaixo.forEach(produto => {
+            const alerta = document.createElement("span");
+
+            alerta.style.display = "block";
+
+            alerta.textContent =
+                "⚠️ " + produto.nome +
+                " - Restam " + produto.quantidade + " unidades";
+
+            alertasEstoque.appendChild(alerta);
+        });
+    }
+}
+// Consultar vendas registradas
+const { data: vendas, error: erroVendas } =
+    await buscarTodosRegistros(
+        "vendas",
+        "id, total, created_at, forma_pagamento",
+        user.id
+    );
+if (!painelAtual.isConnected) return;
+if (vendas) {
+    vendas.sort((a, b) =>
+        new Date(b.created_at) - new Date(a.created_at)
+    );
+}
+if (erroVendas) {
+    console.error("Erro ao carregar vendas:", erroVendas);
+    return;
+}
+    // Calcular vendas de hoje
+const hoje = new Date().toLocaleDateString("pt-BR");
+
+const vendasHoje = vendas.filter(venda =>
+    new Date(venda.created_at).toLocaleDateString("pt-BR") === hoje
+);
+
+const totalVendasHoje = vendasHoje.reduce(
+    (total, venda) => total + Number(venda.total), 0
+);
+
+// Atualizar indicador de vendas de hoje
+const indicadorVendasHoje = document.getElementById("vendas-hoje");
+
+if (indicadorVendasHoje) {
+    indicadorVendasHoje.textContent =
+        totalVendasHoje.toLocaleString("pt-BR", {
+            style: "currency",
+            currency: "BRL"
+        });
+}
+    // Calcular vendas do mês
+const dataAtual = new Date();
+
+const vendasMes = vendas.filter(venda => {
+    const dataVenda = new Date(venda.created_at);
+
+    return dataVenda.getMonth() === dataAtual.getMonth() &&
+           dataVenda.getFullYear() === dataAtual.getFullYear();
+});
+
+const totalVendasMes = vendasMes.reduce(
+    (total, venda) => total + Number(venda.total), 0
+);
+
+// Atualizar indicador de vendas do mês
+const indicadorVendasMes = document.getElementById("vendas-mes");
+
+if (indicadorVendasMes) {
+    indicadorVendasMes.textContent =
+        totalVendasMes.toLocaleString("pt-BR", {
+            style: "currency",
+            currency: "BRL"
+        });
+}
+    // Calcular vendas dos últimos 7 dias
+const ultimosSeteDias = [];
+
+for (let i = 6; i >= 0; i--) {
+    const dia = new Date(dataAtual);
+
+    dia.setDate(dia.getDate() - i);
+
+    const dataFormatada = dia.toLocaleDateString("pt-BR");
+
+    const totalDia = vendas
+        .filter(venda =>
+            new Date(venda.created_at)
+                .toLocaleDateString("pt-BR") === dataFormatada
+        )
+        .reduce((total, venda) =>
+            total + Number(venda.total), 0
+        );
+
+    ultimosSeteDias.push({
+        dia: dia.toLocaleDateString("pt-BR", {
+            weekday: "short"
+        }),
+        total: totalDia
+    });
+}
+    // Exibir gráfico de vendas
+const graficoVendas = document.getElementById("grafico-vendas");
+
+if (graficoVendas) {
+    graficoVendas.replaceChildren();
+
+    graficoVendas.style.display = "flex";
+    graficoVendas.style.alignItems = "flex-end";
+    graficoVendas.style.justifyContent = "space-around";
+    graficoVendas.style.gap = "5px";
+
+    const maiorVenda = Math.max(
+        ...ultimosSeteDias.map(item => item.total), 1
+    );
+
+    ultimosSeteDias.forEach(item => {
+        const coluna = document.createElement("div");
+
+        coluna.style.flex = "1";
+        coluna.style.textAlign = "center";
+
+        const barra = document.createElement("div");
+
+        barra.style.height =
+            Math.max((item.total / maiorVenda) * 100, 2) + "px";
+
+        barra.style.backgroundColor = "#2563eb";
+        barra.style.borderRadius = "5px";
+
+        barra.title = item.total.toLocaleString("pt-BR", {
+            style: "currency",
+            currency: "BRL"
+        });
+
+        const legenda = document.createElement("small");
+        legenda.textContent = item.dia;
+
+        coluna.appendChild(barra);
+        coluna.appendChild(legenda);
+        graficoVendas.appendChild(coluna);
+    });
+}
+    // Consultar itens vendidos
+const { data: itensVendidos, error: erroItens } =
+    await buscarTodosRegistros(
+        "itens_venda",
+        "produto_id, nome_produto, quantidade",
+        user.id
+    );
+if (!painelAtual.isConnected) return;
+if (erroItens) {
+    console.error("Erro ao consultar itens vendidos:", erroItens);
+    return;
+}
+    // Calcular ranking dos produtos mais vendidos
+const ranking = new Map();
+
+itensVendidos.forEach(item => {
+    const chave = item.produto_id ?? item.nome_produto;
+
+    if (!ranking.has(chave)) {
+        ranking.set(chave, {
+            nome: item.nome_produto,
+            quantidade: 0
+        });
+    }
+
+    ranking.get(chave).quantidade += Number(item.quantidade);
+});
+
+const produtosMaisVendidos = Array.from(ranking.values())
+    .sort((a, b) => b.quantidade - a.quantidade)
+    .slice(0, 5);
+    // Exibir ranking dos produtos mais vendidos
+const rankingProdutos = document.getElementById("ranking-produtos");
+
+if (rankingProdutos) {
+    rankingProdutos.replaceChildren();
+
+    if (produtosMaisVendidos.length === 0) {
+        rankingProdutos.textContent = "Nenhuma venda registrada.";
+    } else {
+        produtosMaisVendidos.forEach((produto, indice) => {
+            const item = document.createElement("span");
+
+            item.style.display = "block";
+            item.style.marginBottom = "10px";
+
+            item.textContent =
+                (indice + 1) + "º - " +
+                produto.nome + " | " +
+                produto.quantidade + " unidades";
+
+            rankingProdutos.appendChild(item);
+        });
+    }
+}
+    // Exibir últimas vendas
+const ultimasVendas = document.getElementById("ultimas-vendas");
+
+if (ultimasVendas) {
+    ultimasVendas.replaceChildren();
+
+    if (vendas.length === 0) {
+        ultimasVendas.textContent = "Nenhuma venda registrada.";
+    } else {
+        vendas.slice(0, 5).forEach(venda => {
+            const item = document.createElement("span");
+
+            item.style.display = "block";
+            item.style.marginBottom = "10px";
+
+            item.textContent =
+                new Date(venda.created_at).toLocaleDateString("pt-BR") +
+                " | " + venda.forma_pagamento +
+                " | " + Number(venda.total).toLocaleString("pt-BR", {
+                    style: "currency",
+                    currency: "BRL"
+                });
+
+            ultimasVendas.appendChild(item);
+        });
+    }
+}
+}
+carregarIndicadoresPainel();
 const paginas = {
     produtos: ["Produtos", "Aqui ficará o cadastro e a listagem de produtos."],
     estoque: ["Estoque", "Aqui ficará o controle de entrada e saída de mercadorias."],
@@ -210,6 +516,7 @@ document.querySelectorAll(".menu a[data-pagina]").forEach(link => {
 
         if (pagina === "painel") {
             conteudoPrincipal.innerHTML = painelOriginal;
+            carregarIndicadoresPainel();
             return;
         }
 if (pagina === "produtos"){
