@@ -106,10 +106,10 @@ function escaparHtml(valor) {
 // ==========================================
 const CATEGORIAS_PRODUTO = ["Roupa", "Sandália", "Bolsa", "Maquiagem", "Kit de maquiagem"];
 
-const TAMANHOS_ROUPA_LETRA = ["PP", "P", "M", "G", "GG", "XG"];
+const TAMANHOS_ROUPA_LETRA = ["PP", "P", "M", "G", "GG", "G1", "G2", "G3"];
 const TAMANHOS_ROUPA_NUMERO = ["34", "36", "38", "40", "42", "44", "46", "48", "50", "52"];
-// "U" (Tamanho Único) não é mais oferecido; produtos antigos com "U" continuam preservados na edição
-const NOMES_TAMANHOS_ANTIGOS = { U: "Tamanho Único" };
+const TAMANHO_UNICO = { valor: "U", texto: "Tamanho Único" }; // valor "U" mantido por compatibilidade
+// Tamanhos que saíram da lista (ex.: XG) continuam preservados na edição de produtos antigos
 const NUMERACOES_SANDALIA = ["33", "34", "35", "36", "37", "38", "39", "40", "41", "42"];
 
 // Categorias em que o tamanho não se aplica (campo fica oculto)
@@ -191,12 +191,13 @@ function atualizarCampoTamanho(seletor, categoria, valorAtual, preservarLegado) 
     } else if (tipo !== "sem-tamanho") {
         adicionarGrupo("Por letra", TAMANHOS_ROUPA_LETRA);
         adicionarGrupo("Por número", TAMANHOS_ROUPA_NUMERO);
+        adicionarGrupo("Outro", [TAMANHO_UNICO]);
     }
 
     const existe = [...seletor.options].some(opcao => opcao.value === valor);
 
     if (valor && !existe && preservarLegado) {
-        const nome = NOMES_TAMANHOS_ANTIGOS[valor] || valor;
+        const nome = valor === TAMANHO_UNICO.valor ? TAMANHO_UNICO.texto : valor;
         adicionarGrupo("Tamanho cadastrado", [{ valor, texto: nome + " (tamanho atual)" }]);
     }
 
