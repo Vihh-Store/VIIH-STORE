@@ -160,6 +160,15 @@ function selecionarCategoria(seletor, categoria) {
     seletor.value = texto;
 }
 
+// Texto curto do tamanho para listas (ex.: "Tam. 44", "Nº 36", "Tamanho Único").
+// Produtos sem tamanho (bolsa, maquiagem) retornam texto vazio.
+function descricaoTamanho(produto) {
+    const tamanho = String(produto?.tamanho ?? "").trim();
+    if (!tamanho) return "";
+    if (tamanho === TAMANHO_UNICO.valor) return TAMANHO_UNICO.texto;
+    return (tipoDeTamanho(produto.categoria) === "sandalia" ? "Nº " : "Tam. ") + tamanho;
+}
+
 // Monta as opções do campo de tamanho conforme a categoria.
 // valorAtual: tamanho que deve continuar selecionado, se for compatível.
 // preservarLegado: na edição, mantém um tamanho antigo mesmo que não esteja nas listas.
@@ -1272,7 +1281,7 @@ if (pagina === "vendas") {
 
         const { data, error } = await supabaseClient
             .from("produtos")
-            .select("id, nome, quantidade, preco")
+            .select("id, nome, categoria, tamanho, quantidade, preco")
             .eq("user_id", usuario.user.id);
 
         if (error) {
@@ -1289,8 +1298,13 @@ if (pagina === "vendas") {
             const opcao = document.createElement("option");
             opcao.value = produto.id;
             opcao.dataset.preco = produto.preco;
+            // Tamanho aparece logo após o nome (ex.: "Calça jeans reta - Tam. 44 - Estoque: 3 - R$ 120.00")
+            const tamanho = descricaoTamanho(produto);
+
             opcao.textContent =
-                produto.nome + " - Estoque: " +
+                produto.nome +
+                (tamanho ? " - " + tamanho : "") +
+                " - Estoque: " +
                 produto.quantidade + " - R$ " +
                 Number(produto.preco).toFixed(2);
 

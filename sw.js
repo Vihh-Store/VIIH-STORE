@@ -6,7 +6,7 @@
 // Dados do Supabase nunca são guardados aqui.
 // =========================================
 
-const VERSAO = "2026.12.13.2";
+const VERSAO = "2026.12.13.3";
 const CACHE = "viih-store-" + VERSAO;
 
 const ARQUIVOS_BASE = [

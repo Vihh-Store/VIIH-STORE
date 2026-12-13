@@ -5,7 +5,7 @@
 // para conferir no celular se a versão nova já chegou.
 // =========================================
 
-const VIIH_VERSAO = "2026.12.13.2";
+const VIIH_VERSAO = "2026.12.13.3";
 
 document.querySelectorAll(".assinatura-dev").forEach(assinatura => {
     const versao = document.createElement("span");
