@@ -100,13 +100,50 @@ body {
     text-align: left;
 }
 
+/* Campos E-mail e Senha: mesmo padrão dos formulários do painel (css/painel.css) */
 #formLogin input {
     width: 100%;
     padding: 13px;
-    border: 1px solid #d9a3bd;
+    border: 1px solid #E5E7EB;
     border-radius: 8px;
     box-sizing: border-box;
+    background: #FFFFFF;
+    color: #343A40;
+    caret-color: #343A40;
     font-size: 15px;
+    outline: none;
+    transition: 0.2s ease;
+}
+
+#formLogin input::placeholder {
+    color: #9CA3AF;
+}
+
+#formLogin input:focus {
+    border-color: #782D43;
+    box-shadow: 0 0 0 3px rgba(120, 45, 67, 0.08);
+}
+
+/* Preenchimento automático do navegador: mantém fundo branco e texto do painel */
+#formLogin input:-webkit-autofill,
+#formLogin input:-webkit-autofill:hover {
+    -webkit-text-fill-color: #343A40;
+    -webkit-box-shadow: 0 0 0 1000px #FFFFFF inset;
+    box-shadow: 0 0 0 1000px #FFFFFF inset;
+    border-color: #E5E7EB;
+    transition: background-color 9999s ease-out 0s;
+}
+
+#formLogin input:-webkit-autofill:focus {
+    -webkit-text-fill-color: #343A40;
+    -webkit-box-shadow: 0 0 0 1000px #FFFFFF inset, 0 0 0 3px rgba(120, 45, 67, 0.08);
+    box-shadow: 0 0 0 1000px #FFFFFF inset, 0 0 0 3px rgba(120, 45, 67, 0.08);
+    border-color: #782D43;
+}
+
+#formLogin input:autofill {
+    background: #FFFFFF;
+    color: #343A40;
 }
 
 #btnEntrar {
@@ -114,15 +151,27 @@ body {
     padding: 14px;
     border: none;
     border-radius: 8px;
-    background: #d63384;
+    /* Mesmas cores do botão principal do painel (--cor-principal / --cor-principal-hover) */
+    background: #782D43;
     color: white;
     font-size: 16px;
     font-weight: bold;
     cursor: pointer;
+    outline: none;
+    transition: 0.2s ease;
 }
 
 #btnEntrar:hover {
-    background: #b8236d;
+    background: #612236;
+}
+
+#btnEntrar:focus-visible {
+    background: #612236;
+    box-shadow: 0 0 0 3px rgba(120, 45, 67, 0.25);
+}
+
+#btnEntrar:active {
+    background: #572033;
 }
 
 .esqueci-senha {
@@ -133,6 +182,20 @@ body {
 .rodape-login {
     margin-top: 20px;
     text-align: center;
+}
+
+/* Assinatura da empresa desenvolvedora */
+.assinatura-dev {
+    margin-top: 10px;
+    text-align: center;
+    font-size: 11px;
+    line-height: 1.5;
+    color: #6B7280;
+}
+
+.assinatura-dev strong {
+    color: #343A40;
+    font-weight: 600;
 }
 
 /* Campo de senha com botão mostrar/ocultar */

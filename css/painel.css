@@ -122,6 +122,46 @@ button {
     color: var(--cor-principal);
 }
 
+/* Assinatura da empresa desenvolvedora (abaixo do botão Sair) */
+.assinatura-dev {
+    margin-top: 14px;
+    text-align: center;
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--cor-secundaria);
+}
+
+.assinatura-dev strong {
+    color: var(--cor-texto);
+    font-weight: 600;
+}
+
+/* Botão secundário (mesmo padrão do .btn-sair), usado no Fechar dos detalhes da venda */
+.btn-secundario {
+    border: 1px solid var(--cor-borda);
+    border-radius: 8px;
+    background: var(--cor-branco);
+    color: var(--cor-texto);
+    font-weight: 600;
+    cursor: pointer;
+    outline: none;
+}
+
+.btn-secundario:hover,
+.btn-secundario:focus-visible {
+    background: var(--cor-suave);
+    color: var(--cor-principal);
+}
+
+.btn-secundario:focus-visible {
+    box-shadow: 0 0 0 3px rgba(120, 45, 67, 0.25);
+}
+
+.btn-secundario:active {
+    background: var(--cor-borda);
+    color: var(--cor-principal);
+}
+
 /* CONTEÚDO PRINCIPAL */
 
 .conteudo {
@@ -863,4 +903,155 @@ button {
     .bloco {
         padding: 13px;
     }
+}
+
+/* =========================================
+   VIIH-STORE - MENU LATERAL E FAIXA DE BOAS-VINDAS
+   Para testar outro tom, altere só estas variáveis.
+========================================= */
+
+:root {
+    --cor-menu-fundo: #164E52;     /* fundo do menu lateral e da faixa de boas-vindas */
+    --cor-menu-ativo: #256B70;     /* fundo do item ativo do menu */
+    --cor-menu-destaque: #80E8D5;  /* faixa fina à esquerda do item ativo e contorno do Tab */
+    --cor-menu-hover: rgba(255, 255, 255, 0.10); /* fundo ao passar o mouse */
+    --cor-menu-texto: #FFFFFF;     /* texto do menu e da faixa */
+}
+
+/* MENU LATERAL */
+.sidebar {
+    background: var(--cor-menu-fundo);
+    color: var(--cor-menu-texto);
+    border-right-color: var(--cor-menu-fundo);
+}
+
+.logo {
+    border-bottom-color: rgba(255, 255, 255, 0.18);
+}
+
+.logo h1,
+.logo p,
+.logo small {
+    color: var(--cor-menu-texto);
+}
+
+.logo p,
+.logo small {
+    opacity: 0.85;
+}
+
+.menu a {
+    color: var(--cor-menu-texto);
+    border-left: 3px solid transparent;
+    outline: none;
+}
+
+.menu a:hover {
+    background: var(--cor-menu-hover);
+    color: var(--cor-menu-texto);
+}
+
+.menu a.ativo {
+    background: var(--cor-menu-ativo);
+    color: var(--cor-menu-texto);
+    border-left-color: var(--cor-menu-destaque);
+}
+
+.menu a:focus-visible {
+    background: var(--cor-menu-hover);
+    color: var(--cor-menu-texto);
+    box-shadow: inset 0 0 0 2px var(--cor-menu-destaque);
+}
+
+.menu a.ativo:focus-visible {
+    background: var(--cor-menu-ativo);
+}
+
+.btn-sair {
+    background: transparent;
+    color: var(--cor-menu-texto);
+    border-color: rgba(255, 255, 255, 0.35);
+    outline: none;
+}
+
+.btn-sair:hover,
+.btn-sair:focus-visible {
+    background: var(--cor-menu-hover);
+    color: var(--cor-menu-texto);
+}
+
+.btn-sair:focus-visible {
+    box-shadow: 0 0 0 2px var(--cor-menu-destaque);
+}
+
+/* SUPORTE VIA WHATSAPP (acima do Sair) */
+.btn-whatsapp {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 8px;
+    background: #0E7C70; /* verde WhatsApp escurecido para contraste com texto branco */
+    color: var(--cor-menu-texto);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+    outline: none;
+    transition: 0.2s ease;
+}
+
+.btn-whatsapp[hidden] {
+    display: none;
+}
+
+.btn-whatsapp:hover,
+.btn-whatsapp:focus-visible {
+    background: #0B665C;
+    color: var(--cor-menu-texto);
+}
+
+.btn-whatsapp:focus-visible {
+    box-shadow: 0 0 0 2px var(--cor-menu-destaque);
+}
+
+.btn-whatsapp:not([hidden]) + .btn-sair {
+    margin-top: 10px;
+}
+
+@media (max-width: 650px) {
+    .btn-whatsapp {
+        min-height: 44px;
+        margin-top: 12px;
+    }
+}
+
+.sidebar .assinatura-dev {
+    color: rgba(255, 255, 255, 0.75);
+}
+
+.sidebar .assinatura-dev strong {
+    color: var(--cor-menu-texto);
+}
+
+@media (max-width: 650px) {
+    .sidebar {
+        border-bottom-color: var(--cor-menu-fundo);
+    }
+}
+
+/* FAIXA "BEM-VINDA AO VIIH-STORE!" (só a do Painel: é o .topo seguido dos indicadores) */
+.topo:has(+ .indicadores) {
+    background: var(--cor-menu-fundo);
+    border-color: var(--cor-menu-fundo);
+}
+
+.topo:has(+ .indicadores) h2,
+.topo:has(+ .indicadores) p {
+    color: var(--cor-menu-texto);
+}
+
+.topo:has(+ .indicadores) p {
+    opacity: 0.9;
 }

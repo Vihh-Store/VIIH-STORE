@@ -1,4 +1,4 @@
-import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js/+esm";
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 
 // Configuração do Supabase
 const SUPABASE_URL = 'https://amcmuqdcjkyrzdjeoifl.supabase.co';
@@ -17,13 +17,196 @@ async function protegerPainel() {
     const { data, error } = await supabaseClient.auth.getSession();
 
     if (error || !data.session) {
+        // Guarda o motivo para a tela de login mostrar por que o painel fechou
+        console.error("Painel sem sessão válida:", error || "nenhuma sessão salva neste navegador");
+        sessionStorage.setItem(
+            "motivoSaidaPainel",
+            error
+                ? "Sua sessão não pôde ser confirmada (" + error.message + "). Entre novamente."
+                : "O painel não encontrou sua sessão neste navegador. Entre novamente."
+        );
         window.location.replace("index.html");
         return;
     }
 
     console.log("Painel autorizado:", data.session.user.email);
 }
+// ==========================================
+// SUPORTE VIA WHATSAPP (Versátil Sistemas)
+// numero: com código do país (55) e DDD, só números. Ex.: "5511912345678".
+// Enquanto estiver vazio, o botão fica oculto no menu.
+// ==========================================
+const WHATSAPP_SUPORTE = {
+    numero: "5562998057965",
+    mensagem: "Olá! Preciso de suporte no sistema VIIH-STORE."
+};
+
+function configurarWhatsappSuporte() {
+    const botao = document.getElementById("whatsapp-suporte");
+    if (!botao) return;
+
+    const numero = String(WHATSAPP_SUPORTE.numero).replace(/\D/g, "");
+
+    // 55 + DDD (2) + número (8 ou 9 dígitos) = 12 ou 13 dígitos
+    if (numero.length < 12 || numero.length > 13) {
+        botao.hidden = true;
+        if (numero) console.warn("Número do WhatsApp de suporte inválido:", WHATSAPP_SUPORTE.numero);
+        return;
+    }
+
+    botao.href = "https://wa.me/" + numero + "?text=" + encodeURIComponent(WHATSAPP_SUPORTE.mensagem);
+    botao.hidden = false;
+}
+
+configurarWhatsappSuporte();
+
+// ==========================================
+// TEMA NATALINO (css/tema-natal.css)
+// modo: "auto"      → liga sozinho entre as datas abaixo e volta ao tema normal depois
+//       "ligado"    → sempre ligado
+//       "desligado" → sempre no tema normal
+// ==========================================
+const TEMA_NATALINO = {
+    modo: "auto",
+    inicio: { mes: 12, dia: 1 },  // 1º de dezembro
+    fim: { mes: 1, dia: 6 }       // 6 de janeiro (Dia de Reis)
+};
+
+function temaNatalinoAtivo(data = new Date()) {
+    if (TEMA_NATALINO.modo === "ligado") return true;
+    if (TEMA_NATALINO.modo !== "auto") return false;
+
+    // Compara mês e dia como um número (ex.: 1º/12 → 1201); o período atravessa a virada do ano
+    const hoje = (data.getMonth() + 1) * 100 + data.getDate();
+    const inicio = TEMA_NATALINO.inicio.mes * 100 + TEMA_NATALINO.inicio.dia;
+    const fim = TEMA_NATALINO.fim.mes * 100 + TEMA_NATALINO.fim.dia;
+
+    return inicio <= fim
+        ? hoje >= inicio && hoje <= fim
+        : hoje >= inicio || hoje <= fim;
+}
+
+document.body.classList.toggle("tema-natal", temaNatalinoAtivo());
+
 let produtoEmEdicao = null;
+
+// Escapa texto antes de inseri-lo em HTML (nomes, observações etc. aparecem como texto, nunca como código)
+function escaparHtml(valor) {
+    return String(valor ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+// ==========================================
+// CATEGORIAS E TAMANHOS DO CADASTRO DE PRODUTOS
+// Para incluir outras numerações, altere só estas listas.
+// ==========================================
+const CATEGORIAS_PRODUTO = ["Roupa", "Sandália", "Bolsa", "Maquiagem", "Kit de maquiagem"];
+
+const TAMANHOS_ROUPA_LETRA = ["PP", "P", "M", "G", "GG", "XG"];
+const TAMANHOS_ROUPA_NUMERO = ["34", "36", "38", "40", "42", "44", "46", "48", "50", "52"];
+// "U" (Tamanho Único) não é mais oferecido; produtos antigos com "U" continuam preservados na edição
+const NOMES_TAMANHOS_ANTIGOS = { U: "Tamanho Único" };
+const NUMERACOES_SANDALIA = ["33", "34", "35", "36", "37", "38", "39", "40", "41", "42"];
+
+// Categorias em que o tamanho não se aplica (campo fica oculto)
+const CATEGORIAS_SEM_TAMANHO = ["bolsa", "maquiagem", "kit de maquiagem"];
+
+function normalizarTexto(texto) {
+    return String(texto ?? "")
+        .normalize("NFD")
+        .replace(/[̀-ͯ]/g, "")
+        .trim()
+        .toLowerCase();
+}
+
+// "roupa", "sandalia", "sem-tamanho" ou "outra" (categorias antigas ou ainda não escolhida)
+function tipoDeTamanho(categoria) {
+    const chave = normalizarTexto(categoria);
+    if (chave === "roupa") return "roupa";
+    if (chave === "sandalia") return "sandalia";
+    if (CATEGORIAS_SEM_TAMANHO.includes(chave)) return "sem-tamanho";
+    return "outra";
+}
+
+// Seleciona a categoria no formulário. Uma categoria antiga, fora da lista,
+// é mantida como opção extra para não ser perdida na edição.
+function selecionarCategoria(seletor, categoria) {
+    seletor.querySelectorAll("option[data-legado]").forEach(opcao => opcao.remove());
+
+    const texto = String(categoria ?? "").trim();
+    if (!texto) {
+        seletor.value = "";
+        return;
+    }
+
+    const existente = [...seletor.options].find(
+        opcao => opcao.value && normalizarTexto(opcao.value) === normalizarTexto(texto)
+    );
+
+    if (existente) {
+        seletor.value = existente.value;
+        return;
+    }
+
+    const opcaoLegado = document.createElement("option");
+    opcaoLegado.value = texto;
+    opcaoLegado.textContent = texto + " (categoria atual)";
+    opcaoLegado.dataset.legado = "1";
+    seletor.appendChild(opcaoLegado);
+    seletor.value = texto;
+}
+
+// Monta as opções do campo de tamanho conforme a categoria.
+// valorAtual: tamanho que deve continuar selecionado, se for compatível.
+// preservarLegado: na edição, mantém um tamanho antigo mesmo que não esteja nas listas.
+function atualizarCampoTamanho(seletor, categoria, valorAtual, preservarLegado) {
+    const tipo = tipoDeTamanho(categoria);
+    const valor = String(valorAtual ?? "").trim();
+
+    seletor.replaceChildren();
+
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = tipo === "sandalia" ? "Selecione a numeração" : "Selecione o tamanho";
+    seletor.appendChild(placeholder);
+
+    const adicionarGrupo = (rotulo, itens) => {
+        const grupo = document.createElement("optgroup");
+        grupo.label = rotulo;
+        itens.forEach(item => {
+            const opcao = document.createElement("option");
+            opcao.value = typeof item === "string" ? item : item.valor;
+            opcao.textContent = typeof item === "string" ? item : item.texto;
+            grupo.appendChild(opcao);
+        });
+        seletor.appendChild(grupo);
+    };
+
+    if (tipo === "sandalia") {
+        adicionarGrupo("Numeração", NUMERACOES_SANDALIA);
+    } else if (tipo !== "sem-tamanho") {
+        adicionarGrupo("Por letra", TAMANHOS_ROUPA_LETRA);
+        adicionarGrupo("Por número", TAMANHOS_ROUPA_NUMERO);
+    }
+
+    const existe = [...seletor.options].some(opcao => opcao.value === valor);
+
+    if (valor && !existe && preservarLegado) {
+        const nome = NOMES_TAMANHOS_ANTIGOS[valor] || valor;
+        adicionarGrupo("Tamanho cadastrado", [{ valor, texto: nome + " (tamanho atual)" }]);
+    }
+
+    seletor.value = [...seletor.options].some(opcao => opcao.value === valor) ? valor : "";
+
+    // Bolsa, Maquiagem e Kit de maquiagem: campo oculto e não obrigatório
+    const semTamanho = tipo === "sem-tamanho";
+    seletor.hidden = semTamanho;
+    seletor.required = !semTamanho;
+}
 // FUNÇÃO PARA LISTAR PRODUTOS
 async function listarProdutos() {
     const lista = document.getElementById("lista-produtos");
@@ -146,10 +329,14 @@ function editarProduto(produto) {
 
     document.getElementById("nome").value = produto.nome || "";
     document.getElementById("codigo").value = produto.codigo || "";
-    document.getElementById("categoria").value = produto.categoria || "";
-    document.getElementById("marca").value = produto.marca || "";
-    document.getElementById("modelo").value = produto.modelo || "";
-    document.getElementById("tamanho").value = produto.tamanho || "";
+    // Categoria e tamanho já cadastrados são preservados, mesmo fora das listas atuais
+    selecionarCategoria(document.getElementById("categoria"), produto.categoria);
+    atualizarCampoTamanho(
+        document.getElementById("tamanho"),
+        document.getElementById("categoria").value,
+        produto.tamanho,
+        true
+    );
     document.getElementById("cor").value = produto.cor || "";
    document.getElementById("quantidade").value = produto.quantidade ?? 0;
 document.getElementById("quantidade").readOnly = true;
@@ -536,22 +723,15 @@ produtoEmEdicao = null;
 
                 <input type="text" id="codigo" placeholder="Código">
 
-                <input type="text" id="categoria" placeholder="Categoria">
-
-                <input type="text" id="marca" placeholder="Marca">
-
-                <input type="text" id="modelo" placeholder="Modelo">
-
-                <select id="tamanho" required>
-                    <option value="">Selecione o tamanho</option>
-                    <option value="PP">PP</option>
-                    <option value="P">P</option>
-                    <option value="M">M</option>
-                    <option value="G">G</option>
-                    <option value="GG">GG</option>
-                    <option value="XG">XG</option>
-                    <option value="U">Tamanho Único</option>
+                <select id="categoria" required>
+                    <option value="">Selecione a categoria</option>
+                    ${CATEGORIAS_PRODUTO.map(categoria =>
+                        `<option value="${escaparHtml(categoria)}">${escaparHtml(categoria)}</option>`
+                    ).join("")}
                 </select>
+
+                <!-- Opções montadas por atualizarCampoTamanho() conforme a categoria -->
+                <select id="tamanho" required></select>
 
                 <input type="text" id="cor" placeholder="Cor">
 
@@ -583,17 +763,66 @@ produtoEmEdicao = null;
     `;
 
   const formulario = document.getElementById("form-produto");
+  const campoCategoria = formulario.querySelector("#categoria");
+  const campoTamanho = formulario.querySelector("#tamanho");
+
+// Volta categoria e tamanho ao estado de um cadastro novo
+function reiniciarCategoriaETamanho() {
+    selecionarCategoria(campoCategoria, "");
+    atualizarCampoTamanho(campoTamanho, "", "", false);
+}
+
+reiniciarCategoriaETamanho();
+
+// Ao trocar a categoria, o tamanho só continua selecionado se for compatível
+campoCategoria.addEventListener("change", () => {
+    atualizarCampoTamanho(campoTamanho, campoCategoria.value, campoTamanho.value, false);
+});
 
 document.getElementById("cancelar-edicao").addEventListener("click", () => {
     produtoEmEdicao = null;
     formulario.reset();
+    reiniciarCategoriaETamanho();
     document.getElementById("quantidade").readOnly = false;
     formulario.querySelector('button[type="submit"]').textContent = "Salvar Produto";
     document.getElementById("cancelar-edicao").hidden = true;
 });
 
+let salvandoProduto = false;
+
 formulario.addEventListener("submit", async (event) => {
     event.preventDefault();
+
+    // Impede um segundo envio enquanto o anterior ainda está sendo salvo
+    if (salvandoProduto) return;
+
+    salvandoProduto = true;
+
+    const botaoSalvar = formulario.querySelector('button[type="submit"]');
+    const botaoCancelar = document.getElementById("cancelar-edicao");
+    const textoOriginalBotao = botaoSalvar.textContent;
+
+    botaoSalvar.disabled = true;
+    botaoCancelar.disabled = true;
+    botaoSalvar.textContent = "Salvando...";
+
+    try {
+        await salvarProduto();
+    } catch (erro) {
+        console.error("Erro ao salvar produto:", erro);
+        alert("Erro ao salvar: " + (erro?.message || erro));
+    } finally {
+        salvandoProduto = false;
+        botaoSalvar.disabled = false;
+        botaoCancelar.disabled = false;
+
+        if (botaoSalvar.textContent === "Salvando...") {
+            botaoSalvar.textContent = textoOriginalBotao;
+        }
+    }
+});
+
+async function salvarProduto() {
         const { data: usuario, error: erroUsuario } =
             await supabaseClient.auth.getUser();
 
@@ -603,18 +832,16 @@ formulario.addEventListener("submit", async (event) => {
         }
 
         const novoProduto = {
-            nome: document.getElementById("nome").value.trim(),
-            codigo: document.getElementById("codigo").value.trim(),
-            categoria: document.getElementById("categoria").value.trim(),
-            marca: document.getElementById("marca").value.trim(),
-            modelo: document.getElementById("modelo").value.trim(),
-            tamanho: document.getElementById("tamanho").value,
-            cor: document.getElementById("cor").value.trim(),
-            quantidade: Number(document.getElementById("quantidade").value),
-            estoque_minimo: Number(document.getElementById("estoque_minimo").value || 0),
-            preco_custo: Number(document.getElementById("preco_custo").value || 0),
-            preco: Number(document.getElementById("preco").value),
-            descricao: document.getElementById("descricao").value.trim(),
+            nome: formulario.querySelector("#nome").value.trim(),
+            codigo: formulario.querySelector("#codigo").value.trim(),
+            categoria: formulario.querySelector("#categoria").value.trim(),
+            tamanho: formulario.querySelector("#tamanho").value,
+            cor: formulario.querySelector("#cor").value.trim(),
+            quantidade: Number(formulario.querySelector("#quantidade").value),
+            estoque_minimo: Number(formulario.querySelector("#estoque_minimo").value || 0),
+            preco_custo: Number(formulario.querySelector("#preco_custo").value || 0),
+            preco: Number(formulario.querySelector("#preco").value),
+            descricao: formulario.querySelector("#descricao").value.trim(),
             user_id: usuario.user.id
         };
 
@@ -626,9 +853,20 @@ if (produtoEmEdicao !== null) {
         .from("produtos")
         .update(novoProduto)
         .eq("id", produtoEmEdicao)
-        .eq("user_id", usuario.user.id);
+        .eq("user_id", usuario.user.id)
+        .select("id");
 
-    error = resultado.error;
+    if (resultado.error) {
+        console.error("Erro ao salvar produto:", resultado.error);
+        alert("Erro ao salvar: " + resultado.error.message);
+        return;
+    }
+
+    // Só considera sucesso se o Supabase devolveu o produto atualizado
+    if (!resultado.data || resultado.data.length === 0) {
+        alert("Nenhum produto foi atualizado. O produto pode ter sido excluído ou você não tem permissão para alterá-lo. Os dados continuam no formulário.");
+        return;
+    }
 } else {
     const resultado = await supabaseClient
         .from("produtos")
@@ -651,13 +889,14 @@ if (produtoEmEdicao !== null) {
 produtoEmEdicao = null;
 
 formulario.reset();
+reiniciarCategoriaETamanho();
 
-document.getElementById("quantidade").readOnly = false;
+formulario.querySelector("#quantidade").readOnly = false;
 formulario.querySelector('button[type="submit"]').textContent = "Salvar Produto";
-document.getElementById("cancelar-edicao").hidden = true;
+formulario.querySelector("#cancelar-edicao").hidden = true;
 
 await listarProdutos();
-    });
+}
 
     listarProdutos();
     return;
@@ -753,10 +992,30 @@ async function carregarProdutosEstoque() {
 // REGISTRAR MOVIMENTAÇÃO DE ESTOQUE
 
 const formularioEstoque = document.getElementById("form-estoque");
+let registrandoMovimentacao = false;
 
 formularioEstoque.addEventListener("submit", async (event) => {
     event.preventDefault();
 
+    // Impede um segundo envio enquanto a movimentação anterior está sendo registrada
+    if (registrandoMovimentacao) return;
+
+    registrandoMovimentacao = true;
+    const botaoRegistrar = formularioEstoque.querySelector('button[type="submit"]');
+    botaoRegistrar.disabled = true;
+
+    try {
+        await registrarMovimentacao();
+    } catch (erro) {
+        console.error("Erro ao registrar movimentação:", erro);
+        alert("Erro ao registrar movimentação.");
+    } finally {
+        registrandoMovimentacao = false;
+        botaoRegistrar.disabled = false;
+    }
+});
+
+async function registrarMovimentacao() {
     const produtoId = document.getElementById("produto-estoque").value;
     const tipo = document.getElementById("tipo-movimento").value;
     const quantidade = Number(document.getElementById("quantidade-estoque").value);
@@ -852,7 +1111,7 @@ formularioEstoque.addEventListener("submit", async (event) => {
     await carregarProdutosEstoque();
     await atualizarEstoqueAtual();
     await atualizarHistoricoEstoque();
-});
+}
 
 // CARREGAR ESTOQUE ATUAL
 async function atualizarEstoqueAtual() {
@@ -874,7 +1133,7 @@ async function atualizarEstoqueAtual() {
     }
 
   lista.innerHTML = data.map(produto =>
-    "<p>" + produto.nome + " - Estoque: " + produto.quantidade + "</p>"
+    "<p>" + escaparHtml(produto.nome) + " - Estoque: " + escaparHtml(produto.quantidade) + "</p>"
 ).join("");
 }
 
@@ -909,10 +1168,10 @@ async function atualizarHistoricoEstoque() {
 
     lista.innerHTML = data.map(item => `
         <p>
-            ${item.tipo.toUpperCase()} —
-            ${nomes[item.produto_id] || "Produto"}:
-            ${item.quantidade} unidades
-            ${item.observacao || ""}
+            ${escaparHtml(String(item.tipo).toUpperCase())} —
+            ${escaparHtml(nomes[item.produto_id] || "Produto")}:
+            ${escaparHtml(item.quantidade)} unidades
+            ${escaparHtml(item.observacao || "")}
         </p>
     `).join("") || "Nenhuma movimentação registrada.";
 }
@@ -1231,8 +1490,15 @@ formularioVenda.addEventListener("submit", async (event) => {
 
         formularioVenda.reset();
 
-        atualizarTotalVenda();
-        await carregarProdutosVenda();
+        // A venda já foi gravada: uma falha ao recarregar as listas (por exemplo,
+        // se a pessoa trocou de aba) não deve aparecer como falha da venda.
+        try {
+            atualizarTotalVenda();
+            await carregarProdutosVenda();
+            await carregarHistoricoVendas();
+        } catch (erroAtualizacaoTela) {
+            console.error("Venda registrada, mas a tela não foi atualizada:", erroAtualizacaoTela);
+        }
 
     } catch (erro) {
         console.error("Erro ao finalizar venda:", erro);
@@ -1394,7 +1660,7 @@ Object.assign(caixa.style, {
 
 const titulo = document.createElement("h2");
 titulo.textContent = "VIIH STORE | Detalhes da venda";
-titulo.style.color = "#c02670";
+titulo.style.color = "var(--cor-texto)";
 
 const conteudo = document.createElement("pre");
 conteudo.textContent = detalhes;
@@ -1408,11 +1674,11 @@ Object.assign(conteudo.style, {
 
 const fechar = document.createElement("button");
 fechar.textContent = "Fechar";
+fechar.type = "button";
+// Cores e estados (hover, foco, pressionado) vêm do botão secundário em css/painel.css
+fechar.className = "btn-secundario";
 
 Object.assign(fechar.style, {
-    background: "#c02670",
-    color: "#ffffff",
-    border: "none",
     padding: "12px 25px",
     borderRadius: "8px",
     cursor: "pointer",
@@ -1499,47 +1765,66 @@ if (pagina === "clientes") {
 
         const lista = document.getElementById("lista-clientes");
 
+        if (!lista) return; // a pessoa já saiu da aba Clientes
+
         lista.innerHTML = (data || []).map(cliente => `
             <div class="item-lista">
-                <strong>${cliente.nome}</strong>
-                <p>Telefone: ${cliente.telefone || "-"}</p>
-                <p>E-mail: ${cliente.email || "-"}</p>
+                <strong>${escaparHtml(cliente.nome)}</strong>
+                <p>Telefone: ${escaparHtml(cliente.telefone || "-")}</p>
+                <p>E-mail: ${escaparHtml(cliente.email || "-")}</p>
             </div>
         `).join("") || "Nenhum cliente cadastrado.";
     }
 
-    document.getElementById("form-cliente")
-        .addEventListener("submit", async (event) => {
+    const formularioCliente = document.getElementById("form-cliente");
+    let salvandoCliente = false;
+
+    formularioCliente.addEventListener("submit", async (event) => {
 
             event.preventDefault();
 
-            const { data: usuario } =
-                await supabaseClient.auth.getUser();
+            // Impede um segundo envio enquanto o cadastro anterior está sendo salvo
+            if (salvandoCliente) return;
 
-            if (!usuario.user) return;
+            salvandoCliente = true;
+            const botaoCadastrar = formularioCliente.querySelector('button[type="submit"]');
+            botaoCadastrar.disabled = true;
 
-            const { error } = await supabaseClient
-                .from("clientes")
-                .insert([{
-                    nome: document.getElementById("nome-cliente").value,
-                    telefone: document.getElementById("telefone-cliente").value,
-                    email: document.getElementById("email-cliente").value,
-                    endereco: document.getElementById("endereco-cliente").value,
-                    observacoes: document.getElementById("observacoes-cliente").value,
-                    user_id: usuario.user.id
-                }]);
+            try {
+                const { data: usuario } =
+                    await supabaseClient.auth.getUser();
 
-            if (error) {
+                if (!usuario.user) return;
+
+                const { error } = await supabaseClient
+                    .from("clientes")
+                    .insert([{
+                        nome: formularioCliente.querySelector("#nome-cliente").value,
+                        telefone: formularioCliente.querySelector("#telefone-cliente").value,
+                        email: formularioCliente.querySelector("#email-cliente").value,
+                        endereco: formularioCliente.querySelector("#endereco-cliente").value,
+                        observacoes: formularioCliente.querySelector("#observacoes-cliente").value,
+                        user_id: usuario.user.id
+                    }]);
+
+                if (error) {
+                    alert("Erro ao cadastrar cliente.");
+                    console.error(error);
+                    return;
+                }
+
+                alert("Cliente cadastrado com sucesso!");
+
+                formularioCliente.reset();
+
+                carregarClientes();
+            } catch (erro) {
                 alert("Erro ao cadastrar cliente.");
-                console.error(error);
-                return;
+                console.error(erro);
+            } finally {
+                salvandoCliente = false;
+                botaoCadastrar.disabled = false;
             }
-
-            alert("Cliente cadastrado com sucesso!");
-
-            event.target.reset();
-
-            carregarClientes();
         });
 
     carregarClientes();
@@ -1580,17 +1865,20 @@ if (pagina === "financeiro") {
             return;
         }
 
-        const { data: vendas, error } = await supabaseClient
-            .from("vendas")
-            .select("total, created_at, forma_pagamento")
-            .eq("user_id", user.id)
-            .order("created_at", { ascending: false });
+        // Busca paginada: o Supabase devolve no máximo 1000 linhas por consulta
+        const { data: vendas, error } = await buscarTodosRegistros(
+            "vendas",
+            "id, total, created_at, forma_pagamento",
+            user.id
+        );
 
         if (error) {
             console.error(error);
             resumo.textContent = "Erro ao carregar financeiro.";
             return;
         }
+
+        vendas.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 
         const lista = vendas || [];
         const hoje = new Date();
@@ -1687,17 +1975,20 @@ if (pagina === "relatorios") {
             return;
         }
 
-        const { data: vendas, error } = await supabaseClient
-            .from("vendas")
-            .select("total, created_at, forma_pagamento")
-            .eq("user_id", user.id)
-            .order("created_at", { ascending: false });
+        // Busca paginada: o Supabase devolve no máximo 1000 linhas por consulta
+        const { data: vendas, error } = await buscarTodosRegistros(
+            "vendas",
+            "id, total, created_at, forma_pagamento",
+            user.id
+        );
 
         if (error) {
             resumo.textContent = "Erro ao carregar relatórios.";
             console.error(error);
             return;
         }
+
+        vendas.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 
         const dados = vendas || [];
 

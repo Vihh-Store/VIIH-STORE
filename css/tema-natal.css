@@ -1,0 +1,118 @@
+/* =========================================
+   VIIH-STORE - TEMA NATALINO
+   Só vale quando o <body> tem a classe "tema-natal"
+   (ligada/desligada em painel.js, em TEMA_NATALINO).
+   Sem essa classe, nenhuma regra daqui é aplicada e o painel fica no tema normal.
+========================================= */
+
+body.tema-natal {
+    --natal-vermelho: #C0392B;
+    --natal-dourado: #E8C468;
+    --natal-verde: #3F9E6A;
+
+    /* faixa fina do item ativo e contorno do Tab passam a ser dourados */
+    --cor-menu-destaque: var(--natal-dourado);
+}
+
+/* MENU LATERAL: neve bem discreta e estrela sobre o nome */
+body.tema-natal .sidebar {
+    background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1.6px);
+    background-size: 22px 22px;
+}
+
+body.tema-natal .logo h1::before {
+    content: "★";
+    display: block;
+    font-size: 14px;
+    line-height: 1;
+    margin-bottom: 6px;
+    color: var(--natal-dourado);
+}
+
+/* FAIXA DE BOAS-VINDAS: varal de luzes, neve leve e "Boas Festas" */
+body.tema-natal .topo:has(+ .indicadores) {
+    position: relative;
+    overflow: hidden;
+    padding-top: 34px;
+}
+
+body.tema-natal .topo:has(+ .indicadores) > * {
+    position: relative;
+    z-index: 1;
+}
+
+/* Varal de luzes no topo da faixa */
+body.tema-natal .topo:has(+ .indicadores)::before {
+    content: "";
+    position: absolute;
+    top: 10px;
+    left: 0;
+    right: 0;
+    height: 12px;
+    pointer-events: none;
+    background:
+        radial-gradient(circle, var(--natal-vermelho) 3px, transparent 3.6px) 0 0 / 48px 12px repeat-x,
+        radial-gradient(circle, var(--natal-dourado) 3px, transparent 3.6px) 16px 0 / 48px 12px repeat-x,
+        radial-gradient(circle, var(--natal-verde) 3px, transparent 3.6px) 32px 0 / 48px 12px repeat-x;
+    animation: natal-luzes 2.4s ease-in-out infinite alternate;
+}
+
+/* Neve caindo devagar, só dentro da faixa */
+body.tema-natal .topo:has(+ .indicadores)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+        radial-gradient(circle, rgba(255, 255, 255, 0.55) 1.5px, transparent 2px),
+        radial-gradient(circle, rgba(255, 255, 255, 0.35) 1px, transparent 1.5px);
+    background-size: 90px 90px, 60px 60px;
+    background-position: 0 0, 30px 20px;
+    animation: natal-neve 18s linear infinite;
+}
+
+body.tema-natal .topo:has(+ .indicadores) h2::after {
+    content: "✦ Boas Festas";
+    display: inline-block;
+    margin-left: 12px;
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.3px;
+    vertical-align: middle;
+    color: var(--natal-dourado);
+}
+
+/* CARTÕES DE INDICADORES: detalhe fino vermelho/verde no topo */
+body.tema-natal .indicadores .card:nth-child(odd) {
+    border-top: 3px solid var(--natal-vermelho);
+}
+
+body.tema-natal .indicadores .card:nth-child(even) {
+    border-top: 3px solid var(--natal-verde);
+}
+
+@keyframes natal-neve {
+    to {
+        background-position: 0 180px, 30px 140px;
+    }
+}
+
+@keyframes natal-luzes {
+    from { opacity: 0.65; }
+    to { opacity: 1; }
+}
+
+/* Quem prefere menos movimento no sistema operacional não vê animações */
+@media (prefers-reduced-motion: reduce) {
+    body.tema-natal .topo:has(+ .indicadores)::before,
+    body.tema-natal .topo:has(+ .indicadores)::after {
+        animation: none;
+    }
+}
+
+@media (max-width: 650px) {
+    body.tema-natal .topo:has(+ .indicadores) h2::after {
+        display: block;
+        margin: 4px 0 0;
+    }
+}

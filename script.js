@@ -19,6 +19,37 @@ mensagem.style.marginTop = "12px";
 
 document.querySelector("#formLogin").appendChild(mensagem);
 
+// Se o painel fechou sozinho, mostra o motivo registrado por ele
+const motivoSaidaPainel = sessionStorage.getItem("motivoSaidaPainel");
+
+if (motivoSaidaPainel) {
+    sessionStorage.removeItem("motivoSaidaPainel");
+    mensagem.textContent = motivoSaidaPainel;
+    mensagem.style.color = "red";
+}
+
+// Traduz o erro real do Supabase (antes, qualquer erro aparecia como senha incorreta)
+function mensagemErroLogin(erro) {
+    const texto = String(erro?.message || "").toLowerCase();
+
+    if (texto.includes("invalid login credentials")) {
+        return "E-mail ou senha incorretos. Tente novamente.";
+    }
+    if (texto.includes("email not confirmed")) {
+        return "Este e-mail ainda não foi confirmado. Verifique a caixa de entrada.";
+    }
+    if (erro?.status === 429 || texto.includes("rate limit") || texto.includes("too many")) {
+        return "Muitas tentativas seguidas. Aguarde alguns minutos e tente de novo.";
+    }
+    if (texto.includes("banned")) {
+        return "Este acesso está bloqueado. Verifique o usuário no painel do Supabase.";
+    }
+    if (texto.includes("failed to fetch") || texto.includes("network")) {
+        return "Sem conexão com o servidor. Verifique a internet e tente de novo.";
+    }
+    return "Não foi possível entrar: " + (erro?.message || "erro desconhecido");
+}
+
 // Função de login
 document.querySelector("#formLogin").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -35,7 +66,8 @@ document.querySelector("#formLogin").addEventListener("submit", async (event) =>
     });
 
     if (error) {
-        mensagem.textContent = "E-mail ou senha incorretos. Tente novamente.";
+        console.error("Erro no login:", error);
+        mensagem.textContent = mensagemErroLogin(error);
         mensagem.style.color = "red";
         return;
     }
