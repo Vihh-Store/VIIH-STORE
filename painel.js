@@ -160,13 +160,43 @@ function selecionarCategoria(seletor, categoria) {
     seletor.value = texto;
 }
 
-// Texto curto do tamanho para listas (ex.: "Tam. 44", "Nº 36", "Tamanho Único").
+// Texto do tamanho para listas (ex.: "38", "M", "Tamanho Único").
 // Produtos sem tamanho (bolsa, maquiagem) retornam texto vazio.
-function descricaoTamanho(produto) {
-    const tamanho = String(produto?.tamanho ?? "").trim();
-    if (!tamanho) return "";
-    if (tamanho === TAMANHO_UNICO.valor) return TAMANHO_UNICO.texto;
-    return (tipoDeTamanho(produto.categoria) === "sandalia" ? "Nº " : "Tam. ") + tamanho;
+function descricaoTamanho(valor) {
+    const tamanho = String(valor ?? "").trim();
+    return tamanho === TAMANHO_UNICO.valor ? TAMANHO_UNICO.texto : tamanho;
+}
+
+// Nome, cor e tamanho do cadastro, só com o que estiver preenchido
+// (ex.: "Short de alfaiataria | Preto | 38")
+function descricaoProduto(produto) {
+    return [
+        produto.nome,
+        String(produto.cor ?? "").trim(),
+        descricaoTamanho(produto.tamanho)
+    ].filter(Boolean).join(" | ");
+}
+
+// Cores de um cadastro que junta várias: "Vermelho,preto" => ["Vermelho", "preto"]
+function listaDeCores(cor) {
+    return String(cor ?? "").split(/[,;]/).map(c => c.trim()).filter(Boolean);
+}
+
+// Cadastros como "Várias cores" ou "Todas as cores" não dizem quais cores existem
+function corGenerica(cor) {
+    return /^(todas|v[aá]rias|diversas|sortid[ao]s?|colorid[ao]s?)(\s|$)/i.test(String(cor ?? "").trim());
+}
+
+// Cor e tamanho gravados no item no momento da venda.
+// null = venda antiga, de antes desse registro: nunca usar a cor atual do cadastro.
+function corItemVendido(item) {
+    if (item.cor_produto === null || item.cor_produto === undefined) return "Cor não registrada";
+    return item.cor_produto.trim() || "Cor não informada";
+}
+
+function tamanhoItemVendido(item) {
+    if (item.tamanho_produto === null || item.tamanho_produto === undefined) return "Tamanho não registrado";
+    return descricaoTamanho(item.tamanho_produto);
 }
 
 // Monta as opções do campo de tamanho conforme a categoria.
@@ -1216,6 +1246,8 @@ if (pagina === "vendas") {
                     <option value="">Selecione o produto</option>
                 </select>
 
+                <div id="campo-cor-venda" hidden></div>
+
                 <label>Quantidade</label>
                 <input
                     type="number"
@@ -1281,7 +1313,7 @@ if (pagina === "vendas") {
 
         const { data, error } = await supabaseClient
             .from("produtos")
-            .select("id, nome, categoria, tamanho, quantidade, preco")
+            .select("id, nome, cor, tamanho, quantidade, preco")
             .eq("user_id", usuario.user.id);
 
         if (error) {
@@ -1298,13 +1330,10 @@ if (pagina === "vendas") {
             const opcao = document.createElement("option");
             opcao.value = produto.id;
             opcao.dataset.preco = produto.preco;
-            // Tamanho aparece logo após o nome (ex.: "Calça jeans reta - Tam. 44 - Estoque: 3 - R$ 120.00")
-            const tamanho = descricaoTamanho(produto);
-
+            opcao.dataset.cor = String(produto.cor ?? "").trim();
+            // O value é o ID exato do cadastro: só o estoque dele é baixado
             opcao.textContent =
-                produto.nome +
-                (tamanho ? " - " + tamanho : "") +
-                " - Estoque: " +
+                descricaoProduto(produto) + " - Estoque: " +
                 produto.quantidade + " - R$ " +
                 Number(produto.preco).toFixed(2);
 
@@ -1345,6 +1374,7 @@ async function carregarClientesVenda() {
     carregarProdutosVenda();
     carregarClientesVenda();
     // CALCULAR TOTAL AUTOMATICAMENTE
+    const formularioVenda = document.getElementById("form-venda");
     const produtoVenda = document.getElementById("produto-venda");
     const quantidadeVenda = document.getElementById("quantidade-venda");
     const descontoVenda = document.getElementById("desconto-venda");
@@ -1367,11 +1397,44 @@ async function carregarClientesVenda() {
             });
     }
 
+    // Só aparece quando o cadastro junta várias cores: pergunta qual foi vendida
+    function atualizarCorVenda() {
+        const area = document.getElementById("campo-cor-venda");
+        const cor = produtoVenda.selectedOptions[0]?.dataset.cor || "";
+        const cores = listaDeCores(cor);
+
+        area.replaceChildren();
+        area.hidden = cores.length < 2 && !corGenerica(cor);
+        // "contents" deixa rótulo e campo com o mesmo espaçamento dos outros do formulário
+        area.style.display = area.hidden ? "none" : "contents";
+        if (area.hidden) return;
+
+        const rotulo = document.createElement("label");
+        rotulo.htmlFor = "cor-venda";
+        rotulo.textContent = "Cor vendida";
+
+        let campo;
+        if (cores.length > 1) {
+            campo = document.createElement("select");
+            campo.add(new Option("Selecione a cor", ""));
+            cores.forEach(c => campo.add(new Option(c, c)));
+        } else {
+            campo = document.createElement("input");
+            campo.type = "text";
+            campo.placeholder = "Ex.: Preto";
+        }
+
+        campo.id = "cor-venda";
+        campo.required = true;
+        area.append(rotulo, campo);
+    }
+
+    produtoVenda.addEventListener("change", atualizarCorVenda);
+    formularioVenda.addEventListener("reset", () => setTimeout(atualizarCorVenda));
     produtoVenda.addEventListener("change", atualizarTotalVenda);
     quantidadeVenda.addEventListener("input", atualizarTotalVenda);
     descontoVenda.addEventListener("input", atualizarTotalVenda);
 // FINALIZAR E REGISTRAR VENDA
-const formularioVenda = document.getElementById("form-venda");
 
 formularioVenda.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -1407,13 +1470,26 @@ formularioVenda.addEventListener("submit", async (event) => {
         // Buscar produto no banco
         const { data: produto, error: erroProduto } = await supabaseClient
             .from("produtos")
-            .select("id, nome, quantidade, preco")
+            .select("id, nome, cor, tamanho, quantidade, preco")
             .eq("id", produtoId)
             .eq("user_id", user.id)
             .single();
 
         if (erroProduto || !produto) {
             throw new Error("Não foi possível localizar o produto.");
+        }
+
+        // Cadastro com várias cores: vale a cor escolhida na venda
+        const cores = listaDeCores(produto.cor);
+        let corVendida = String(produto.cor ?? "").trim();
+
+        if (cores.length > 1 || corGenerica(produto.cor)) {
+            corVendida = document.getElementById("cor-venda")?.value.trim() || "";
+
+            if (!corVendida || corGenerica(corVendida) || listaDeCores(corVendida).length > 1 ||
+                (cores.length > 1 && !cores.includes(corVendida))) {
+                throw new Error("Informe uma única cor vendida. Se o campo de cor não aparecer, abra a aba Vendas novamente.");
+            }
         }
 
         const estoqueAtual = Number(produto.quantidade);
@@ -1457,6 +1533,9 @@ formularioVenda.addEventListener("submit", async (event) => {
                 produto_id: produto.id,
                 user_id: user.id,
                 nome_produto: produto.nome,
+                // Cópia do momento da venda: editar o produto depois não muda o histórico
+                cor_produto: corVendida,
+                tamanho_produto: String(produto.tamanho ?? "").trim(),
                 quantidade: quantidade,
                 preco_unitario: preco,
                 subtotal: subtotal
@@ -1586,8 +1665,9 @@ async function carregarHistoricoVendas() {
             .forEach(item => {
                 const produto = document.createElement("p");
                 produto.textContent =
-                    item.nome_produto + " - Quantidade: " +
-                    item.quantidade;
+                    [item.nome_produto, corItemVendido(item), tamanhoItemVendido(item)]
+                        .filter(Boolean).join(" | ") +
+                    " - Quantidade: " + item.quantidade;
 
                 bloco.appendChild(produto);
             });
@@ -1618,6 +1698,8 @@ botaoDetalhes.addEventListener("click", () => {
 
     const produtosTexto = itensVenda.map(item =>
         `${item.nome_produto}
+Cor: ${corItemVendido(item)}
+Tamanho: ${tamanhoItemVendido(item) || "Não se aplica"}
 Quantidade: ${item.quantidade}
 Preço unitário: ${Number(item.preco_unitario).toLocaleString("pt-BR", {
             style: "currency",
@@ -1965,6 +2047,27 @@ if (pagina === "relatorios") {
         </section>
 
         <section class="bloco">
+            <h3>Vendas por cor</h3>
+
+            <form id="form-vendas-cor">
+                <label for="produto-cor">Produto (todas as cores e tamanhos)</label>
+                <select id="produto-cor" required>
+                    <option value="">Carregando produtos...</option>
+                </select>
+
+                <label for="inicio-cor">De</label>
+                <input type="date" id="inicio-cor" required>
+
+                <label for="fim-cor">Até</label>
+                <input type="date" id="fim-cor" required>
+
+                <button type="submit">Consultar</button>
+            </form>
+
+            <div id="resultado-vendas-cor" role="status" style="margin-top: 20px"></div>
+        </section>
+
+        <section class="bloco">
             <h3>Histórico de vendas</h3>
             <div id="lista-relatorios">
                 Carregando vendas...
@@ -2048,6 +2151,103 @@ if (pagina === "relatorios") {
         });
     }
 
+    // VENDAS POR COR (função vendas_por_cor do banco, em supabase/migrations)
+    const formularioCor = document.getElementById("form-vendas-cor");
+    const produtoCor = document.getElementById("produto-cor");
+    const inicioCor = document.getElementById("inicio-cor");
+    const fimCor = document.getElementById("fim-cor");
+    const resultadoCor = document.getElementById("resultado-vendas-cor");
+
+    // Período padrão: mês atual
+    const dataParaCampo = data =>
+        data.getFullYear() + "-" +
+        String(data.getMonth() + 1).padStart(2, "0") + "-" +
+        String(data.getDate()).padStart(2, "0");
+    const agora = new Date();
+    inicioCor.value = dataParaCampo(new Date(agora.getFullYear(), agora.getMonth(), 1));
+    fimCor.value = dataParaCampo(new Date(agora.getFullYear(), agora.getMonth() + 1, 0));
+
+    // Lista os nomes já vendidos, uma vez cada (as variações têm o mesmo nome)
+    async function carregarProdutosCor() {
+        const { data: { user } } = await supabaseClient.auth.getUser();
+        if (!user) return;
+
+        const { data: itens, error } = await buscarTodosRegistros(
+            "itens_venda", "id, nome_produto", user.id
+        );
+
+        if (error) {
+            console.error(error);
+            produtoCor.innerHTML = '<option value="">Erro ao carregar produtos</option>';
+            return;
+        }
+
+        const nomes = new Map();
+        itens.forEach(item => {
+            const nome = String(item.nome_produto ?? "").trim().replace(/\s+/g, " ");
+            if (nome) nomes.set(nome.toLowerCase(), nome);
+        });
+
+        produtoCor.innerHTML = '<option value="">Selecione o produto</option>';
+        [...nomes.values()]
+            .sort((a, b) => a.localeCompare(b, "pt-BR"))
+            .forEach(nome => {
+                const opcao = document.createElement("option");
+                opcao.value = nome;
+                opcao.textContent = nome;
+                produtoCor.appendChild(opcao);
+            });
+    }
+
+    formularioCor.addEventListener("submit", async (event) => {
+        event.preventDefault();
+
+        if (inicioCor.value > fimCor.value) {
+            resultadoCor.textContent = "A data inicial deve ser anterior à data final.";
+            return;
+        }
+
+        const botao = formularioCor.querySelector('button[type="submit"]');
+        botao.disabled = true;
+        resultadoCor.textContent = "Consultando...";
+
+        try {
+            const { data, error } = await supabaseClient.rpc("vendas_por_cor", {
+                p_nome_produto: produtoCor.value,
+                p_inicio: inicioCor.value,
+                p_fim: fimCor.value
+            });
+
+            if (error) throw error;
+
+            resultadoCor.replaceChildren();
+
+            if (!data || data.length === 0) {
+                resultadoCor.textContent = "Nenhuma venda deste produto no período.";
+                return;
+            }
+
+            const adicionarLinha = texto => {
+                const linha = document.createElement("div");
+                linha.className = "item-lista";
+                linha.style.marginBottom = "10px";
+                linha.textContent = texto;
+                resultadoCor.appendChild(linha);
+            };
+
+            data.forEach(linha => adicionarLinha(linha.cor + ": " + linha.quantidade));
+            adicionarLinha("Total: " + data.reduce(
+                (soma, linha) => soma + Number(linha.quantidade), 0
+            ));
+        } catch (erro) {
+            console.error("Erro no relatório por cor:", erro);
+            resultadoCor.textContent = "Não foi possível consultar as vendas por cor.";
+        } finally {
+            botao.disabled = false;
+        }
+    });
+
+    carregarProdutosCor();
     carregarRelatorios();
     return;
 }if (!informacao) return;
