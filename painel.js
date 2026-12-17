@@ -1794,9 +1794,216 @@ modal.appendChild(caixa);
 document.body.appendChild(modal);
 });
 
-bloco.appendChild(botaoDetalhes);
+        const itensDaVenda = (itens || []).filter(item => item.venda_id === venda.id);
+
+        const botaoEditar = document.createElement("button");
+        botaoEditar.type = "button";
+        botaoEditar.textContent = "Editar";
+        botaoEditar.style.backgroundColor = "#2563eb";
+        botaoEditar.style.color = "#ffffff";
+        botaoEditar.addEventListener("click", () => {
+            abrirEdicaoVenda(venda, itensDaVenda[0], clientes || []);
+        });
+
+        const botaoExcluir = document.createElement("button");
+        botaoExcluir.type = "button";
+        botaoExcluir.textContent = "Excluir";
+        botaoExcluir.style.backgroundColor = "#dc2626";
+        botaoExcluir.style.color = "#ffffff";
+        botaoExcluir.addEventListener("click", () => {
+            excluirVenda(venda, itensDaVenda, nomesClientes[venda.cliente_id], botaoExcluir);
+        });
+
+        const acoes = document.createElement("div");
+        Object.assign(acoes.style, { display: "flex", flexWrap: "wrap", columnGap: "10px" });
+        acoes.appendChild(botaoDetalhes);
+        // O sistema registra um produto por venda; só esse formato pode ser editado
+        if (itensDaVenda.length === 1) acoes.appendChild(botaoEditar);
+        acoes.appendChild(botaoExcluir);
+
+        bloco.appendChild(acoes);
         lista.appendChild(bloco);
     });
+}
+
+// EDITAR E EXCLUIR VENDAS
+// O acerto do estoque é feito no banco, em uma operação única
+// (supabase/migrations/20261217120000_editar_excluir_venda.sql).
+function mensagemErroVenda(erro) {
+    return erro.code === "PGRST202"
+        ? "a atualização do banco de dados ainda não foi instalada."
+        : erro.message;
+}
+
+async function recarregarVendas() {
+    // Atualiza o estoque na lista de produtos sem perder uma venda que esteja sendo preenchida
+    const produtoSelecionado = produtoVenda.value;
+    await carregarProdutosVenda();
+    if (produtoVenda.value !== produtoSelecionado) {
+        produtoVenda.value = produtoSelecionado;
+    }
+    atualizarTotalVenda();
+    await carregarHistoricoVendas();
+}
+
+async function excluirVenda(venda, itensDaVenda, nomeCliente, botao) {
+    const produtos = itensDaVenda
+        .map(item => `${item.quantidade}x ${item.nome_produto}`)
+        .join(", ");
+
+    const confirmar = confirm(
+        "Excluir esta venda?\n\n" +
+        "Cliente: " + (nomeCliente || "Não informado") + "\n" +
+        "Produto: " + produtos + "\n" +
+        "Total: " + Number(venda.total).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + "\n" +
+        "Data: " + new Date(venda.created_at).toLocaleString("pt-BR") + "\n\n" +
+        "As peças voltam para o estoque e a venda sai do faturamento. Não é possível desfazer."
+    );
+
+    if (!confirmar) return;
+
+    botao.disabled = true;
+
+    try {
+        const { error } = await supabaseClient.rpc("excluir_venda", { p_venda_id: venda.id });
+        if (error) throw error;
+    } catch (erro) {
+        console.error("Erro ao excluir venda:", erro);
+        alert("Não foi possível excluir a venda: " + mensagemErroVenda(erro));
+        botao.disabled = false;
+        return;
+    }
+
+    alert("Venda excluída e estoque atualizado!");
+    if (botao.isConnected) await recarregarVendas();
+}
+
+function abrirEdicaoVenda(venda, item, clientes) {
+    const janela = document.createElement("dialog");
+    janela.className = "bloco";
+    Object.assign(janela.style, {
+        margin: "auto",
+        width: "calc(100% - 32px)",
+        maxWidth: "500px",
+        maxHeight: "90vh",
+        overflowY: "auto"
+    });
+
+    janela.innerHTML = `
+        <h3>Editar venda</h3>
+        <form id="form-editar-venda">
+            <p id="editar-venda-produto"></p>
+
+            <label for="editar-venda-cliente">Cliente</label>
+            <select id="editar-venda-cliente">
+                <option value="">Não informado</option>
+            </select>
+
+            <label for="editar-venda-cor">Cor vendida</label>
+            <input type="text" id="editar-venda-cor">
+
+            <label for="editar-venda-quantidade">Quantidade</label>
+            <input type="number" id="editar-venda-quantidade" min="1" step="1" required>
+
+            <label for="editar-venda-desconto">Desconto</label>
+            <input type="number" id="editar-venda-desconto" min="0" step="0.01" required>
+
+            <label for="editar-venda-pagamento">Forma de pagamento</label>
+            <select id="editar-venda-pagamento" required></select>
+
+            <label for="editar-venda-observacao">Observação</label>
+            <input type="text" id="editar-venda-observacao" placeholder="Observação (opcional)">
+
+            <h3 id="editar-venda-total"></h3>
+
+            <button type="submit">Salvar alterações</button>
+            <button type="button" class="btn-secundario" id="editar-venda-cancelar">Cancelar</button>
+        </form>
+    `;
+
+    const campo = nome => janela.querySelector("#editar-venda-" + nome);
+    const preco = Number(item.preco_unitario);
+    const corAtual = (item.cor_produto || "").trim();
+    const moeda = valor => valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+    campo("produto").textContent =
+        [item.nome_produto, tamanhoItemVendido(item)].filter(Boolean).join(" | ") +
+        " - " + moeda(preco) + " cada";
+
+    clientes.forEach(c => campo("cliente").add(new Option(c.nome, c.id)));
+    // Se a lista de clientes não carregou, não perde o cliente da venda
+    if (venda.cliente_id && !clientes.some(c => c.id === venda.cliente_id)) {
+        campo("cliente").add(new Option("Cliente atual", venda.cliente_id));
+    }
+    [...document.getElementById("pagamento-venda").options].forEach(opcao => {
+        campo("pagamento").add(new Option(opcao.textContent, opcao.value));
+    });
+
+    campo("cliente").value = venda.cliente_id ?? "";
+    campo("cor").value = corAtual;
+    campo("cor").required = corAtual !== "";
+    campo("cor").placeholder = corItemVendido(item);
+    campo("quantidade").value = item.quantidade;
+    campo("desconto").value = Number(venda.desconto || 0);
+    campo("pagamento").value = venda.forma_pagamento || "";
+    campo("observacao").value = venda.observacao || "";
+
+    function atualizarTotalEdicao() {
+        const total = preco * Number(campo("quantidade").value || 0) - Number(campo("desconto").value || 0);
+        campo("total").textContent = "Total: " + moeda(Math.max(0, total));
+    }
+
+    campo("quantidade").addEventListener("input", atualizarTotalEdicao);
+    campo("desconto").addEventListener("input", atualizarTotalEdicao);
+    // Diferencia do Salvar (o estilo dos formulários pintaria os dois iguais)
+    Object.assign(campo("cancelar").style, {
+        background: "#ffffff",
+        color: "var(--cor-principal)",
+        border: "1px solid var(--cor-borda)"
+    });
+    campo("cancelar").addEventListener("click", () => janela.close());
+    janela.addEventListener("close", () => janela.remove());
+
+    janela.querySelector("form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+
+        const botao = janela.querySelector('button[type="submit"]');
+        const cor = campo("cor").value.trim();
+
+        if (cor !== corAtual && (corGenerica(cor) || listaDeCores(cor).length > 1)) {
+            alert("Informe uma única cor vendida.");
+            return;
+        }
+
+        botao.disabled = true;
+
+        try {
+            const { error } = await supabaseClient.rpc("editar_venda", {
+                p_venda_id: venda.id,
+                p_cliente_id: campo("cliente").value || null,
+                p_quantidade: Number(campo("quantidade").value),
+                p_desconto: Number(campo("desconto").value),
+                p_forma_pagamento: campo("pagamento").value,
+                p_observacao: campo("observacao").value,
+                p_cor: cor
+            });
+            if (error) throw error;
+        } catch (erro) {
+            console.error("Erro ao editar venda:", erro);
+            alert("Não foi possível salvar: " + mensagemErroVenda(erro));
+            botao.disabled = false;
+            return;
+        }
+
+        janela.close();
+        janela.remove();
+        alert("Venda atualizada com sucesso!");
+        if (formularioVenda.isConnected) await recarregarVendas();
+    });
+
+    atualizarTotalEdicao();
+    document.body.appendChild(janela);
+    janela.showModal();
 }
 
 carregarHistoricoVendas();
