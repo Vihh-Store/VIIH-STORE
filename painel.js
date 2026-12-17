@@ -441,6 +441,17 @@ async function buscarTodosRegistros(tabela, campos, usuarioId) {
 
     return { data: registros, error: null };
 }
+
+// Vendas excluídas continuam no banco como "cancelada", mas não entram em nenhum total
+async function buscarVendasAtivas(usuarioId) {
+    const { data, error } = await buscarTodosRegistros(
+        "vendas",
+        "id, total, created_at, forma_pagamento, status",
+        usuarioId
+    );
+
+    return { data: data && data.filter(venda => venda.status !== "cancelada"), error };
+}
 // Carregar indicadores do painel
 async function carregarIndicadoresPainel() {
         const painelAtual = document.getElementById("vendas-hoje");
@@ -507,11 +518,7 @@ if (alertasEstoque) {
 }
 // Consultar vendas registradas
 const { data: vendas, error: erroVendas } =
-    await buscarTodosRegistros(
-        "vendas",
-        "id, total, created_at, forma_pagamento",
-        user.id
-    );
+    await buscarVendasAtivas(user.id);
 if (!painelAtual.isConnected) return;
 if (vendas) {
     vendas.sort((a, b) =>
@@ -639,7 +646,7 @@ if (graficoVendas) {
 const { data: itensVendidos, error: erroItens } =
     await buscarTodosRegistros(
         "itens_venda",
-        "produto_id, nome_produto, quantidade",
+        "venda_id, produto_id, nome_produto, quantidade",
         user.id
     );
 if (!painelAtual.isConnected) return;
@@ -650,7 +657,9 @@ if (erroItens) {
     // Calcular ranking dos produtos mais vendidos
 const ranking = new Map();
 
-itensVendidos.forEach(item => {
+const idsVendasAtivas = new Set(vendas.map(venda => venda.id));
+
+itensVendidos.filter(item => idsVendasAtivas.has(item.venda_id)).forEach(item => {
     const chave = item.produto_id ?? item.nome_produto;
 
     if (!ranking.has(chave)) {
@@ -985,6 +994,14 @@ if (pagina === "estoque") {
 
         <section class="bloco">
             <h3>Estoque atual</h3>
+            <input
+                type="search"
+                id="busca-estoque"
+                placeholder="Buscar por nome, cor, tamanho ou código"
+                aria-label="Buscar no estoque atual"
+                autocomplete="off"
+                style="width: 100%; min-height: 46px; padding: 11px 13px; border: 1px solid var(--cor-borda); border-radius: 8px; background: #ffffff; color: var(--cor-texto); font-size: 16px"
+            >
             <div id="lista-estoque">Carregando...</div>
         </section>
 
@@ -1154,6 +1171,41 @@ async function registrarMovimentacao() {
 }
 
 // CARREGAR ESTOQUE ATUAL
+let produtosEstoqueAtual = null;
+
+// Minúsculas e sem acento: "calca" encontra "Calça"
+function textoParaBusca(texto) {
+    return String(texto ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+// Cada palavra digitada precisa ser o começo de alguma palavra do produto
+function mostrarEstoqueAtual() {
+    const lista = document.getElementById("lista-estoque");
+    if (!lista || !produtosEstoqueAtual) return;
+
+    const separador = /[^a-z0-9]+/;
+    const termos = textoParaBusca(document.getElementById("busca-estoque").value)
+        .split(separador).filter(Boolean);
+
+    const encontrados = produtosEstoqueAtual.filter(produto => {
+        const palavras = textoParaBusca(
+            [descricaoProduto(produto), produto.codigo, produto.categoria].join(" ")
+        ).split(separador);
+        return termos.every(termo => palavras.some(palavra => palavra.startsWith(termo)));
+    });
+
+    if (encontrados.length === 0) {
+        lista.textContent = termos.length > 0
+            ? "Nenhum produto encontrado."
+            : "Nenhum produto cadastrado.";
+        return;
+    }
+
+    lista.innerHTML = encontrados.map(produto =>
+        "<p>" + escaparHtml(descricaoProduto(produto)) + " - Estoque: " + escaparHtml(produto.quantidade) + "</p>"
+    ).join("");
+}
+
 async function atualizarEstoqueAtual() {
     const lista = document.getElementById("lista-estoque");
 
@@ -1163,7 +1215,7 @@ async function atualizarEstoqueAtual() {
 
     const { data, error } = await supabaseClient
         .from("produtos")
-        .select("nome, quantidade")
+        .select("nome, cor, tamanho, codigo, categoria, quantidade")
         .eq("user_id", usuario.user.id);
 
     if (error) {
@@ -1172,9 +1224,8 @@ async function atualizarEstoqueAtual() {
         return;
     }
 
-  lista.innerHTML = data.map(produto =>
-    "<p>" + escaparHtml(produto.nome) + " - Estoque: " + escaparHtml(produto.quantidade) + "</p>"
-).join("");
+    produtosEstoqueAtual = data || [];
+    mostrarEstoqueAtual();
 }
 
 // CARREGAR HISTÓRICO
@@ -1217,6 +1268,7 @@ async function atualizarHistoricoEstoque() {
 }
 
 // CARREGAR INFORMAÇÕES INICIAIS
+document.getElementById("busca-estoque").addEventListener("input", mostrarEstoqueAtual);
 atualizarEstoqueAtual();
 atualizarHistoricoEstoque();
 
@@ -1619,6 +1671,7 @@ async function carregarHistoricoVendas() {
         .from("vendas")
         .select("*")
         .eq("user_id", usuario.user.id)
+        .eq("status", "concluida")
         .order("created_at", { ascending: false });
 
     if (error) {
@@ -1796,22 +1849,16 @@ document.body.appendChild(modal);
 
         const itensDaVenda = (itens || []).filter(item => item.venda_id === venda.id);
 
-        const botaoEditar = document.createElement("button");
-        botaoEditar.type = "button";
-        botaoEditar.textContent = "Editar";
-        botaoEditar.style.backgroundColor = "#2563eb";
-        botaoEditar.style.color = "#ffffff";
+        const botaoEditar = botaoComIcone("Editar", "#2563eb",
+            '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>');
         botaoEditar.addEventListener("click", () => {
-            abrirEdicaoVenda(venda, itensDaVenda[0], clientes || []);
+            abrirEdicaoVenda(venda, itensDaVenda[0], clientes || [], botaoEditar);
         });
 
-        const botaoExcluir = document.createElement("button");
-        botaoExcluir.type = "button";
-        botaoExcluir.textContent = "Excluir";
-        botaoExcluir.style.backgroundColor = "#dc2626";
-        botaoExcluir.style.color = "#ffffff";
+        const botaoExcluir = botaoComIcone("Excluir", "#dc2626",
+            '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v5"/><path d="M14 11v5"/>');
         botaoExcluir.addEventListener("click", () => {
-            excluirVenda(venda, itensDaVenda, nomesClientes[venda.cliente_id], botaoExcluir);
+            confirmarExclusaoVenda(venda, itensDaVenda, nomesClientes[venda.cliente_id]);
         });
 
         const acoes = document.createElement("div");
@@ -1827,15 +1874,89 @@ document.body.appendChild(modal);
 }
 
 // EDITAR E EXCLUIR VENDAS
-// O acerto do estoque é feito no banco, em uma operação única
-// (supabase/migrations/20261217120000_editar_excluir_venda.sql).
+// Estoque, venda e auditoria mudam juntos no banco, em uma operação única
+// (supabase/migrations/20261217180000_cancelar_editar_venda_auditoria.sql).
 function mensagemErroVenda(erro) {
     return erro.code === "PGRST202"
         ? "a atualização do banco de dados ainda não foi instalada."
         : erro.message;
 }
 
+function botaoComIcone(texto, corFundo, desenho) {
+    const botao = document.createElement("button");
+    botao.type = "button";
+    Object.assign(botao.style, {
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "6px",
+        backgroundColor: corFundo,
+        color: "#ffffff"
+    });
+    botao.innerHTML = `
+        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none"
+            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+            aria-hidden="true">${desenho}</svg>`;
+    botao.append(texto);
+    return botao;
+}
+
+// Janela com o visual dos blocos do painel. Não fecha enquanto estiver salvando.
+function criarJanelaVenda(conteudo) {
+    const janela = document.createElement("dialog");
+    janela.className = "bloco";
+    Object.assign(janela.style, {
+        margin: "auto",
+        width: "calc(100% - 32px)",
+        maxWidth: "500px",
+        maxHeight: "90vh",
+        overflowY: "auto"
+    });
+    janela.innerHTML = conteudo;
+
+    const cancelar = janela.querySelector("[data-cancelar]");
+    // O estilo dos formulários pintaria este botão igual ao principal
+    Object.assign(cancelar.style, {
+        background: "#ffffff",
+        color: "var(--cor-principal)",
+        border: "1px solid var(--cor-borda)"
+    });
+    cancelar.addEventListener("click", () => janela.remove());
+    janela.addEventListener("cancel", evento => {
+        evento.preventDefault();
+        if (!cancelar.disabled) janela.remove();
+    });
+
+    return janela;
+}
+
+// Envia a operação bloqueando os botões da janela. Devolve true se deu certo.
+async function enviarOperacaoVenda(janela, funcao, parametros, inicioDoErro) {
+    const botoes = [...janela.querySelectorAll("button")];
+    if (botoes.some(botao => botao.disabled)) return false;
+
+    const principal = janela.querySelector('button[type="submit"]');
+    const texto = principal.textContent;
+    botoes.forEach(botao => botao.disabled = true);
+    principal.textContent = "Aguarde...";
+
+    try {
+        const { error } = await supabaseClient.rpc(funcao, parametros);
+        if (error) throw error;
+    } catch (erro) {
+        console.error(inicioDoErro, erro);
+        alert(inicioDoErro + " " + mensagemErroVenda(erro));
+        botoes.forEach(botao => botao.disabled = false);
+        principal.textContent = texto;
+        return false;
+    }
+
+    janela.remove();
+    return true;
+}
+
 async function recarregarVendas() {
+    if (!formularioVenda.isConnected) return;
+
     // Atualiza o estoque na lista de produtos sem perder uma venda que esteja sendo preenchida
     const produtoSelecionado = produtoVenda.value;
     await carregarProdutosVenda();
@@ -1846,64 +1967,84 @@ async function recarregarVendas() {
     await carregarHistoricoVendas();
 }
 
-async function excluirVenda(venda, itensDaVenda, nomeCliente, botao) {
-    const produtos = itensDaVenda
-        .map(item => `${item.quantidade}x ${item.nome_produto}`)
-        .join(", ");
+function confirmarExclusaoVenda(venda, itensDaVenda, nomeCliente) {
+    const janela = criarJanelaVenda(`
+        <h3>Excluir venda</h3>
+        <form id="form-excluir-venda">
+            <p id="excluir-venda-resumo" style="white-space: pre-line; line-height: 1.8"></p>
+            <p>As peças voltam para o estoque, e a venda sai do histórico, do financeiro e dos relatórios.</p>
+            <button type="submit">Confirmar exclusão</button>
+            <button type="button" data-cancelar autofocus>Cancelar</button>
+        </form>
+    `);
 
-    const confirmar = confirm(
-        "Excluir esta venda?\n\n" +
-        "Cliente: " + (nomeCliente || "Não informado") + "\n" +
-        "Produto: " + produtos + "\n" +
-        "Total: " + Number(venda.total).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + "\n" +
-        "Data: " + new Date(venda.created_at).toLocaleString("pt-BR") + "\n\n" +
-        "As peças voltam para o estoque e a venda sai do faturamento. Não é possível desfazer."
-    );
+    janela.querySelector("#excluir-venda-resumo").textContent = [
+        "Cliente: " + (nomeCliente || "Não informado"),
+        ...itensDaVenda.map(item =>
+            "Produto: " + [item.nome_produto, corItemVendido(item), tamanhoItemVendido(item)]
+                .filter(Boolean).join(" | ") + " - Quantidade: " + item.quantidade
+        ),
+        "Total: " + Number(venda.total).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }),
+        "Data: " + new Date(venda.created_at).toLocaleString("pt-BR")
+    ].join("\n");
+    janela.querySelector('button[type="submit"]').style.background = "#dc2626";
 
-    if (!confirmar) return;
+    janela.querySelector("form").addEventListener("submit", async (event) => {
+        event.preventDefault();
 
-    botao.disabled = true;
+        const excluiu = await enviarOperacaoVenda(
+            janela, "cancelar_venda", { p_venda_id: venda.id }, "Não foi possível excluir a venda:"
+        );
+        if (!excluiu) return;
 
-    try {
-        const { error } = await supabaseClient.rpc("excluir_venda", { p_venda_id: venda.id });
-        if (error) throw error;
-    } catch (erro) {
-        console.error("Erro ao excluir venda:", erro);
-        alert("Não foi possível excluir a venda: " + mensagemErroVenda(erro));
-        botao.disabled = false;
-        return;
-    }
-
-    alert("Venda excluída e estoque atualizado!");
-    if (botao.isConnected) await recarregarVendas();
-}
-
-function abrirEdicaoVenda(venda, item, clientes) {
-    const janela = document.createElement("dialog");
-    janela.className = "bloco";
-    Object.assign(janela.style, {
-        margin: "auto",
-        width: "calc(100% - 32px)",
-        maxWidth: "500px",
-        maxHeight: "90vh",
-        overflowY: "auto"
+        alert("Venda excluída e estoque atualizado!");
+        await recarregarVendas();
     });
 
-    janela.innerHTML = `
+    document.body.appendChild(janela);
+    janela.showModal();
+}
+
+async function abrirEdicaoVenda(venda, item, clientes, botaoAbrir) {
+    botaoAbrir.disabled = true;
+    const { data: produtos, error: erroProdutos } = await supabaseClient
+        .from("produtos")
+        .select("id, nome, codigo, cor, tamanho, quantidade, preco")
+        .eq("user_id", venda.user_id);
+    botaoAbrir.disabled = false;
+
+    const produtoOriginal = (produtos || []).find(p => p.id === item.produto_id);
+    if (erroProdutos || !produtoOriginal) {
+        console.error("Erro ao carregar produtos para a edição:", erroProdutos);
+        alert("Não foi possível abrir a edição. Verifique sua conexão e tente novamente.");
+        return;
+    }
+    if (!botaoAbrir.isConnected) return;
+
+    const janela = criarJanelaVenda(`
         <h3>Editar venda</h3>
         <form id="form-editar-venda">
-            <p id="editar-venda-produto"></p>
-
             <label for="editar-venda-cliente">Cliente</label>
             <select id="editar-venda-cliente">
                 <option value="">Não informado</option>
             </select>
 
-            <label for="editar-venda-cor">Cor vendida</label>
-            <input type="text" id="editar-venda-cor">
+            <label for="editar-venda-produto">Produto</label>
+            <select id="editar-venda-produto" required></select>
+
+            <label for="editar-venda-cor">Cor</label>
+            <select id="editar-venda-cor"></select>
+            <input type="text" id="editar-venda-cor-digitada" placeholder="Digite a cor vendida. Ex.: Preto"
+                aria-label="Cor vendida" hidden>
+
+            <label for="editar-venda-tamanho">Tamanho</label>
+            <select id="editar-venda-tamanho"></select>
 
             <label for="editar-venda-quantidade">Quantidade</label>
             <input type="number" id="editar-venda-quantidade" min="1" step="1" required>
+
+            <label for="editar-venda-preco">Preço unitário</label>
+            <input type="number" id="editar-venda-preco" min="0" step="0.01" required>
 
             <label for="editar-venda-desconto">Desconto</label>
             <input type="number" id="editar-venda-desconto" min="0" step="0.01" required>
@@ -1911,24 +2052,95 @@ function abrirEdicaoVenda(venda, item, clientes) {
             <label for="editar-venda-pagamento">Forma de pagamento</label>
             <select id="editar-venda-pagamento" required></select>
 
-            <label for="editar-venda-observacao">Observação</label>
+            <label for="editar-venda-observacao">Observações</label>
             <input type="text" id="editar-venda-observacao" placeholder="Observação (opcional)">
 
             <h3 id="editar-venda-total"></h3>
 
             <button type="submit">Salvar alterações</button>
-            <button type="button" class="btn-secundario" id="editar-venda-cancelar">Cancelar</button>
+            <button type="button" data-cancelar>Cancelar</button>
         </form>
-    `;
+    `);
 
     const campo = nome => janela.querySelector("#editar-venda-" + nome);
-    const preco = Number(item.preco_unitario);
-    const corAtual = (item.cor_produto || "").trim();
-    const moeda = valor => valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    const chave = texto => String(texto ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+    const nomeOriginal = chave(produtoOriginal.nome);
 
-    campo("produto").textContent =
-        [item.nome_produto, tamanhoItemVendido(item)].filter(Boolean).join(" | ") +
-        " - " + moeda(preco) + " cada";
+    // Cada variação aponta para o cadastro exato de onde o estoque sai
+    function variacoesDoProduto(nome) {
+        const variacoes = produtos.filter(p => chave(p.nome) === nome).flatMap(produto => {
+            const tamanho = String(produto.tamanho ?? "").trim();
+            const comum = { produto, tamanho, rotuloTamanho: descricaoTamanho(tamanho) || "Não se aplica" };
+
+            if (corGenerica(produto.cor)) {
+                return [{ ...comum, digitar: true, rotuloCor: "Outra cor (digitar)" }];
+            }
+            const cores = listaDeCores(produto.cor);
+            return (cores.length > 0 ? cores : [""])
+                .map(cor => ({ ...comum, cor, rotuloCor: cor || "Cor não informada" }));
+        });
+
+        if (nome !== nomeOriginal) return variacoes;
+
+        // Como está registrado na venda: cor e tamanho null = não mudar
+        const registrada = {
+            produto: produtoOriginal,
+            cor: null,
+            tamanho: null,
+            rotuloCor: corItemVendido(item),
+            rotuloTamanho: tamanhoItemVendido(item) || "Não se aplica"
+        };
+        return [registrada, ...variacoes.filter(v =>
+            v.produto.id !== produtoOriginal.id ||
+            chave(v.rotuloCor) !== chave(registrada.rotuloCor) ||
+            v.rotuloTamanho !== registrada.rotuloTamanho
+        )];
+    }
+
+    let variacoes = [];
+    const variacaoEscolhida = () => variacoes[Number(campo("tamanho").value)];
+
+    function atualizarTotalEdicao() {
+        const total = Number(campo("preco").value || 0) * Number(campo("quantidade").value || 0) -
+            Number(campo("desconto").value || 0);
+        campo("total").textContent = "Total: " +
+            Math.max(0, total).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    }
+
+    function aoMudarTamanho() {
+        const { digitar, produto } = variacaoEscolhida();
+        campo("cor-digitada").hidden = !digitar;
+        campo("cor-digitada").required = Boolean(digitar);
+
+        // Mesmo produto: mantém o preço cobrado. Outro produto: usa o preço do cadastro.
+        if (campo("produto").value !== nomeOriginal) campo("preco").value = Number(produto.preco || 0);
+        atualizarTotalEdicao();
+    }
+
+    function aoMudarCor() {
+        const daCor = variacoes.filter(v => chave(v.rotuloCor) === campo("cor").value);
+        campo("tamanho").replaceChildren(...daCor.map(v => {
+            const repetido = daCor.filter(o => o.rotuloTamanho === v.rotuloTamanho).length > 1;
+            return new Option(
+                v.rotuloTamanho +
+                (repetido && v.produto.codigo ? " | Código: " + v.produto.codigo : "") +
+                " - Estoque: " + (v.produto.quantidade ?? 0),
+                variacoes.indexOf(v)
+            );
+        }));
+        aoMudarTamanho();
+    }
+
+    function aoMudarProduto() {
+        variacoes = variacoesDoProduto(campo("produto").value);
+        const cores = new Map();
+        variacoes.forEach(({ rotuloCor }) => {
+            if (!cores.has(chave(rotuloCor))) cores.set(chave(rotuloCor), rotuloCor);
+        });
+        campo("cor").replaceChildren(...[...cores].map(([valor, texto]) => new Option(texto, valor)));
+        campo("preco").value = Number(item.preco_unitario);
+        aoMudarCor();
+    }
 
     clientes.forEach(c => campo("cliente").add(new Option(c.nome, c.id)));
     // Se a lista de clientes não carregou, não perde o cliente da venda
@@ -1938,70 +2150,54 @@ function abrirEdicaoVenda(venda, item, clientes) {
     [...document.getElementById("pagamento-venda").options].forEach(opcao => {
         campo("pagamento").add(new Option(opcao.textContent, opcao.value));
     });
+    [...new Map(produtos.map(p => [chave(p.nome), p.nome]))]
+        .sort((a, b) => a[0].localeCompare(b[0], "pt-BR"))
+        .forEach(([valor, nome]) => campo("produto").add(new Option(nome, valor)));
 
     campo("cliente").value = venda.cliente_id ?? "";
-    campo("cor").value = corAtual;
-    campo("cor").required = corAtual !== "";
-    campo("cor").placeholder = corItemVendido(item);
+    campo("produto").value = nomeOriginal;
     campo("quantidade").value = item.quantidade;
     campo("desconto").value = Number(venda.desconto || 0);
     campo("pagamento").value = venda.forma_pagamento || "";
     campo("observacao").value = venda.observacao || "";
+    aoMudarProduto();
 
-    function atualizarTotalEdicao() {
-        const total = preco * Number(campo("quantidade").value || 0) - Number(campo("desconto").value || 0);
-        campo("total").textContent = "Total: " + moeda(Math.max(0, total));
-    }
-
-    campo("quantidade").addEventListener("input", atualizarTotalEdicao);
-    campo("desconto").addEventListener("input", atualizarTotalEdicao);
-    // Diferencia do Salvar (o estilo dos formulários pintaria os dois iguais)
-    Object.assign(campo("cancelar").style, {
-        background: "#ffffff",
-        color: "var(--cor-principal)",
-        border: "1px solid var(--cor-borda)"
-    });
-    campo("cancelar").addEventListener("click", () => janela.close());
-    janela.addEventListener("close", () => janela.remove());
+    campo("produto").addEventListener("change", aoMudarProduto);
+    campo("cor").addEventListener("change", aoMudarCor);
+    campo("tamanho").addEventListener("change", aoMudarTamanho);
+    ["quantidade", "preco", "desconto"].forEach(nome =>
+        campo(nome).addEventListener("input", atualizarTotalEdicao)
+    );
 
     janela.querySelector("form").addEventListener("submit", async (event) => {
         event.preventDefault();
 
-        const botao = janela.querySelector('button[type="submit"]');
-        const cor = campo("cor").value.trim();
+        const variacao = variacaoEscolhida();
+        const cor = variacao.digitar ? campo("cor-digitada").value.trim() : variacao.cor;
 
-        if (cor !== corAtual && (corGenerica(cor) || listaDeCores(cor).length > 1)) {
+        if (variacao.digitar && (!cor || corGenerica(cor) || listaDeCores(cor).length !== 1)) {
             alert("Informe uma única cor vendida.");
             return;
         }
 
-        botao.disabled = true;
+        const salvou = await enviarOperacaoVenda(janela, "atualizar_venda", {
+            p_venda_id: venda.id,
+            p_cliente_id: campo("cliente").value || null,
+            p_produto_id: variacao.produto.id,
+            p_cor: cor,
+            p_tamanho: variacao.tamanho,
+            p_quantidade: Number(campo("quantidade").value),
+            p_preco_unitario: Number(campo("preco").value),
+            p_desconto: Number(campo("desconto").value),
+            p_forma_pagamento: campo("pagamento").value,
+            p_observacao: campo("observacao").value
+        }, "Não foi possível salvar:");
+        if (!salvou) return;
 
-        try {
-            const { error } = await supabaseClient.rpc("editar_venda", {
-                p_venda_id: venda.id,
-                p_cliente_id: campo("cliente").value || null,
-                p_quantidade: Number(campo("quantidade").value),
-                p_desconto: Number(campo("desconto").value),
-                p_forma_pagamento: campo("pagamento").value,
-                p_observacao: campo("observacao").value,
-                p_cor: cor
-            });
-            if (error) throw error;
-        } catch (erro) {
-            console.error("Erro ao editar venda:", erro);
-            alert("Não foi possível salvar: " + mensagemErroVenda(erro));
-            botao.disabled = false;
-            return;
-        }
-
-        janela.close();
-        janela.remove();
         alert("Venda atualizada com sucesso!");
-        if (formularioVenda.isConnected) await recarregarVendas();
+        await recarregarVendas();
     });
 
-    atualizarTotalEdicao();
     document.body.appendChild(janela);
     janela.showModal();
 }
@@ -2170,11 +2366,7 @@ if (pagina === "financeiro") {
         }
 
         // Busca paginada: o Supabase devolve no máximo 1000 linhas por consulta
-        const { data: vendas, error } = await buscarTodosRegistros(
-            "vendas",
-            "id, total, created_at, forma_pagamento",
-            user.id
-        );
+        const { data: vendas, error } = await buscarVendasAtivas(user.id);
 
         if (error) {
             console.error(error);
@@ -2301,11 +2493,7 @@ if (pagina === "relatorios") {
         }
 
         // Busca paginada: o Supabase devolve no máximo 1000 linhas por consulta
-        const { data: vendas, error } = await buscarTodosRegistros(
-            "vendas",
-            "id, total, created_at, forma_pagamento",
-            user.id
-        );
+        const { data: vendas, error } = await buscarVendasAtivas(user.id);
 
         if (error) {
             resumo.textContent = "Erro ao carregar relatórios.";
