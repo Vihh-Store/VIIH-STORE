@@ -47,22 +47,25 @@
     <a href="#" data-pagina="configuracoes">⚙️ Configurações</a>
 </nav>
 
-            <!-- Suporte via WhatsApp: número configurado em painel.js (WHATSAPP_SUPORTE) -->
-            <a class="btn-whatsapp" id="whatsapp-suporte" href="#" target="_blank" rel="noopener" hidden>
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
-                     fill="none" stroke="currentColor" stroke-width="2"
-                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>
-                </svg>
-                Suporte via WhatsApp
-            </a>
+            <!-- Logo abaixo de Configurações: suporte, sair, assinatura e versão (a versão vem do pwa.js) -->
+            <div class="menu-rodape">
+                <!-- Suporte via WhatsApp: número configurado em painel.js (WHATSAPP_SUPORTE) -->
+                <a class="btn-whatsapp" id="whatsapp-suporte" href="#" target="_blank" rel="noopener" hidden>
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="2"
+                         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>
+                    </svg>
+                    Suporte via WhatsApp
+                </a>
 
-            <button class="btn-sair">↪️ Sair</button>
+                <button class="btn-sair">↪️ Sair</button>
 
-            <p class="assinatura-dev">
-                Desenvolvido por <strong>Versátil Sistemas</strong><br>
-                Desenvolvedor: Eder S.
-            </p>
+                <p class="assinatura-dev">
+                    Desenvolvido por <strong>Versátil Sistemas</strong><br>
+                    Desenvolvedor: Eder S.
+                </p>
+            </div>
 
         </aside>
 
@@ -126,11 +129,24 @@
     <p id="ultimas-vendas">Nenhuma venda registrada até o momento.</p>
 </section>
 
-            <!-- ALERTA DE ESTOQUE -->
-<section class="bloco">
-    <h3>⚠️ Alerta de Estoque Baixo</h3>
+            <!-- ALERTAS DE ESTOQUE: lista recolhível, montada em painel.js (mostrarAlertasEstoque) -->
+<section class="bloco alertas-estoque" id="bloco-alertas-estoque" data-estado="carregando">
+    <h3 class="alertas-estoque-titulo">
+        <button type="button" class="alertas-estoque-botao" id="alertas-estoque-botao"
+                aria-expanded="false" aria-controls="alertas-estoque-painel">
+            <span class="alertas-estoque-icone" aria-hidden="true">⚠️</span>
+            <span class="alertas-estoque-nome">Alertas de estoque</span>
+            <span class="alertas-estoque-contador" id="alertas-estoque-contador">…</span>
+            <span class="alertas-estoque-seta" aria-hidden="true"></span>
+        </button>
+    </h3>
 
-    <p id="alertas-estoque">Nenhum alerta no momento.</p>
+    <div class="alertas-estoque-painel" id="alertas-estoque-painel" inert>
+        <div class="alertas-estoque-conteudo">
+            <p class="alertas-estoque-resumo" id="alertas-estoque-resumo">Carregando...</p>
+            <ul class="alertas-estoque-lista" id="alertas-estoque"></ul>
+        </div>
+    </div>
 </section>
 
         </main>

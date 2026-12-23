@@ -779,6 +779,134 @@ async function buscarVendasAtivas(usuarioId) {
 
     return { data: data && data.filter(venda => venda.status !== "cancelada"), error };
 }
+// ==========================================
+// ALERTAS DE ESTOQUE (painel principal)
+// Esgotado = quantidade zero ou menos. Estoque baixo = quantidade positiva até o estoque mínimo do produto.
+// ==========================================
+function classificarAlertasEstoque(produtos) {
+    const prioridade = { esgotado: 0, baixo: 1 };
+
+    return produtos
+        .map(produto => {
+            const quantidade = Number(produto.quantidade) || 0;
+            const minimo = Number(produto.estoque_minimo) || 0;
+            const situacao = quantidade <= 0 ? "esgotado" : quantidade <= minimo ? "baixo" : null;
+
+            return { ...produto, quantidade, minimo, situacao };
+        })
+        .filter(produto => produto.situacao)
+        .sort((a, b) =>
+            prioridade[a.situacao] - prioridade[b.situacao] ||
+            a.quantidade - b.quantidade ||
+            String(a.nome || "").localeCompare(String(b.nome || ""), "pt-BR")
+        );
+}
+
+// Abre e fecha a lista. O painel é remontado a cada volta, então o clique é ligado de novo (uma vez por montagem).
+function prepararAlertasEstoque() {
+    const botao = document.getElementById("alertas-estoque-botao");
+    const painel = document.getElementById("alertas-estoque-painel");
+
+    if (!botao || !painel || botao.dataset.pronto) return;
+    botao.dataset.pronto = "sim";
+
+    botao.addEventListener("click", () => {
+        const abrir = botao.getAttribute("aria-expanded") !== "true";
+
+        botao.setAttribute("aria-expanded", String(abrir));
+        painel.classList.toggle("aberto", abrir);
+        painel.inert = !abrir;
+    });
+}
+
+function textoQuantidade(numero, singular, plural) {
+    return numero + " " + (numero === 1 ? singular : plural);
+}
+
+// alertas = lista de classificarAlertasEstoque(); null = não foi possível consultar
+function mostrarAlertasEstoque(alertas) {
+    const bloco = document.getElementById("bloco-alertas-estoque");
+    const lista = document.getElementById("alertas-estoque");
+    const contador = document.getElementById("alertas-estoque-contador");
+    const resumo = document.getElementById("alertas-estoque-resumo");
+    const icone = bloco && bloco.querySelector(".alertas-estoque-icone");
+
+    if (!bloco || !lista || !contador || !resumo) return;
+
+    lista.replaceChildren();
+
+    if (!alertas) {
+        bloco.dataset.estado = "erro";
+        contador.textContent = "!";
+        contador.removeAttribute("aria-label");
+        resumo.textContent = "Não foi possível carregar os alertas agora. Volte ao Painel para tentar de novo.";
+        return;
+    }
+
+    const esgotados = alertas.filter(produto => produto.situacao === "esgotado").length;
+    const baixos = alertas.length - esgotados;
+
+    bloco.dataset.estado = esgotados > 0 ? "esgotado" : baixos > 0 ? "baixo" : "ok";
+    if (icone) icone.textContent = alertas.length > 0 ? "⚠️" : "✅";
+
+    contador.textContent = alertas.length;
+    contador.setAttribute("aria-label", textoQuantidade(alertas.length, "produto em alerta", "produtos em alerta"));
+
+    if (alertas.length === 0) {
+        resumo.textContent = "Nenhum produto em alerta. Estoque em dia.";
+        return;
+    }
+
+    resumo.textContent = [
+        esgotados > 0 ? textoQuantidade(esgotados, "esgotado", "esgotados") : "",
+        baixos > 0 ? textoQuantidade(baixos, "com estoque baixo", "com estoque baixo") : ""
+    ].filter(Boolean).join(" · ");
+
+    alertas.forEach(produto => {
+        const item = document.createElement("li");
+        item.className = "alerta-item alerta-" + produto.situacao;
+
+        const info = document.createElement("div");
+        info.className = "alerta-info";
+
+        const nome = document.createElement("strong");
+        nome.className = "alerta-nome";
+        nome.textContent = produto.nome || "Produto sem nome";
+        info.appendChild(nome);
+
+        const detalhes = [
+            produto.cor ? "Cor: " + produto.cor : "",
+            produto.tamanho ? "Tam.: " + produto.tamanho : ""
+        ].filter(Boolean).join(" · ");
+
+        if (detalhes) {
+            const detalhe = document.createElement("span");
+            detalhe.className = "alerta-detalhe";
+            detalhe.textContent = detalhes;
+            info.appendChild(detalhe);
+        }
+
+        const numeros = document.createElement("div");
+        numeros.className = "alerta-numeros";
+
+        [["Atual", produto.quantidade], ["Mínimo", produto.minimo]].forEach(([rotulo, valor]) => {
+            const campo = document.createElement("span");
+            const numero = document.createElement("b");
+
+            numero.textContent = valor;
+            campo.append(rotulo + ": ", numero);
+            numeros.appendChild(campo);
+        });
+
+        const situacao = document.createElement("span");
+        situacao.className = "alerta-situacao";
+        situacao.textContent = produto.situacao === "esgotado" ? "Esgotado" : "Estoque baixo";
+
+        item.append(info, numeros, situacao);
+        lista.appendChild(item);
+    });
+}
+
 // Carregar indicadores do painel
 async function carregarIndicadoresPainel() {
         const painelAtual = document.getElementById("vendas-hoje");
@@ -792,16 +920,18 @@ async function carregarIndicadoresPainel() {
         console.error("Usuário não autenticado.");
         return;
     }
+    prepararAlertasEstoque();
     // Consultar produtos cadastrados
 const { data: produtos, error: erroProdutos } =
     await buscarTodosRegistros(
         "produtos",
-        "id, nome, quantidade, estoque_minimo",
+        "id, nome, cor, tamanho, quantidade, estoque_minimo",
         user.id
     );
 if (!painelAtual.isConnected) return;
 if (erroProdutos) {
     console.error("Erro ao carregar produtos:", erroProdutos);
+    mostrarAlertasEstoque(null);
     return;
 }
     // Atualizar total de produtos cadastrados
@@ -810,10 +940,8 @@ const totalProdutos = document.getElementById("total-produtos");
 if (totalProdutos) {
     totalProdutos.textContent = produtos.length;
 }
-    // Identificar produtos com estoque baixo
-const produtosEstoqueBaixo = produtos.filter(produto =>
-    produto.quantidade <= produto.estoque_minimo
-);
+    // Identificar produtos esgotados ou com estoque baixo
+const produtosEstoqueBaixo = classificarAlertasEstoque(produtos);
 
 // Atualizar indicador de estoque baixo
 const estoqueBaixo = document.getElementById("estoque-baixo");
@@ -821,28 +949,8 @@ const estoqueBaixo = document.getElementById("estoque-baixo");
 if (estoqueBaixo) {
     estoqueBaixo.textContent = produtosEstoqueBaixo.length + " itens";
 }
-    // Exibir alertas de estoque baixo
-const alertasEstoque = document.getElementById("alertas-estoque");
-
-if (alertasEstoque) {
-    alertasEstoque.replaceChildren();
-
-    if (produtosEstoqueBaixo.length === 0) {
-        alertasEstoque.textContent = "Nenhum alerta no momento.";
-    } else {
-        produtosEstoqueBaixo.forEach(produto => {
-            const alerta = document.createElement("span");
-
-            alerta.style.display = "block";
-
-            alerta.textContent =
-                "⚠️ " + produto.nome +
-                " - Restam " + produto.quantidade + " unidades";
-
-            alertasEstoque.appendChild(alerta);
-        });
-    }
-}
+    // Exibir alertas de estoque (lista recolhível)
+mostrarAlertasEstoque(produtosEstoqueBaixo);
 // Consultar vendas registradas
 const { data: vendas, error: erroVendas } =
     await buscarVendasAtivas(user.id);
@@ -1055,6 +1163,13 @@ if (ultimasVendas) {
 }
 }
 carregarIndicadoresPainel();
+
+// Voltando ao aplicativo (outra aba, celular desbloqueado, PWA reaberto) com o Painel na tela: busca os números de novo
+document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && document.getElementById("vendas-hoje")) {
+        carregarIndicadoresPainel();
+    }
+});
 const paginas = {
     produtos: ["Produtos", "Aqui ficará o cadastro e a listagem de produtos."],
     estoque: ["Estoque", "Aqui ficará o controle de entrada e saída de mercadorias."],

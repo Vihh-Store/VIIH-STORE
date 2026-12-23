@@ -1250,3 +1250,261 @@ button {
 .topo:has(+ .indicadores) p {
     opacity: 0.9;
 }
+
+/* =========================================
+   MENU LATERAL: suporte, sair, assinatura e versão logo abaixo de Configurações
+========================================= */
+.menu-rodape {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.menu-rodape .btn-whatsapp,
+.menu-rodape .btn-sair,
+.menu-rodape .btn-whatsapp:not([hidden]) + .btn-sair {
+    margin-top: 0;
+    padding: 10px 12px;
+}
+
+.menu-rodape .assinatura-dev {
+    margin-top: 2px;
+    font-size: 11px;
+    line-height: 1.45;
+}
+
+@media (max-width: 650px) {
+    .menu-rodape {
+        margin-top: 12px;
+        padding-top: 12px;
+    }
+}
+
+/* =========================================
+   ALERTAS DE ESTOQUE (painel principal): lista recolhível
+   Vermelho = esgotado · Amarelo = estoque baixo · Verde = nenhum alerta
+========================================= */
+:root {
+    --alerta-vermelho: #B42318;
+    --alerta-vermelho-fundo: #FEF3F2;
+    --alerta-amarelo: #F5C04A;
+    --alerta-amarelo-texto: #6B4407;
+    --alerta-amarelo-fundo: #FFFAEB;
+}
+
+.bloco.alertas-estoque {
+    padding: 0;
+    overflow: hidden;
+    border-left: 4px solid var(--cor-borda);
+}
+
+.alertas-estoque[data-estado="esgotado"] { border-left-color: var(--alerta-vermelho); }
+.alertas-estoque[data-estado="baixo"] { border-left-color: var(--alerta-amarelo); }
+.alertas-estoque[data-estado="ok"] { border-left-color: var(--cor-sucesso); }
+
+.bloco h3.alertas-estoque-titulo {
+    margin: 0;
+    font-size: 16px;
+}
+
+.alertas-estoque-botao {
+    width: 100%;
+    min-height: 56px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 24px;
+    border: none;
+    background: transparent;
+    color: var(--cor-texto);
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    outline: none;
+}
+
+.alertas-estoque-botao:hover {
+    background: var(--cor-suave);
+}
+
+.alertas-estoque-botao:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--cor-principal);
+}
+
+.alertas-estoque-nome {
+    flex: 1;
+    min-width: 0;
+}
+
+.alertas-estoque-contador {
+    min-width: 30px;
+    height: 28px;
+    padding: 0 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    background: var(--cor-borda);
+    color: var(--cor-texto);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.alertas-estoque[data-estado="esgotado"] .alertas-estoque-contador { background: var(--alerta-vermelho); color: #FFFFFF; }
+.alertas-estoque[data-estado="baixo"] .alertas-estoque-contador { background: var(--alerta-amarelo); color: var(--alerta-amarelo-texto); }
+.alertas-estoque[data-estado="ok"] .alertas-estoque-contador { background: var(--cor-sucesso); color: #FFFFFF; }
+
+.alertas-estoque-seta {
+    width: 9px;
+    height: 9px;
+    margin: 0 4px 4px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(45deg);
+    transition: transform 0.25s ease, margin 0.25s ease;
+}
+
+.alertas-estoque-botao[aria-expanded="true"] .alertas-estoque-seta {
+    margin: 4px 4px 0;
+    transform: rotate(-135deg);
+}
+
+/* Abre e fecha com animação: a linha da grade vai de 0 à altura do conteúdo */
+.alertas-estoque-painel {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 0.3s ease;
+}
+
+.alertas-estoque-painel.aberto {
+    grid-template-rows: 1fr;
+}
+
+.alertas-estoque-conteudo {
+    min-height: 0;
+    overflow: hidden;
+}
+
+.bloco .alertas-estoque-resumo {
+    padding: 0 24px 10px;
+    font-size: 13px;
+}
+
+.alertas-estoque[data-estado="ok"] .alertas-estoque-resumo { color: var(--cor-sucesso); font-weight: 600; }
+.alertas-estoque[data-estado="erro"] .alertas-estoque-resumo { color: var(--alerta-vermelho); }
+
+.alertas-estoque-lista {
+    list-style: none;
+    max-height: 300px;
+    margin: 0 24px 20px;
+    padding-right: 4px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.alertas-estoque-lista:empty {
+    display: none;
+}
+
+.alerta-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 6px 14px;
+    padding: 10px 12px;
+    border: 1px solid var(--cor-borda);
+    border-left-width: 4px;
+    border-radius: 8px;
+}
+
+.alerta-esgotado {
+    border-left-color: var(--alerta-vermelho);
+    background: var(--alerta-vermelho-fundo);
+}
+
+.alerta-baixo {
+    border-left-color: var(--alerta-amarelo);
+    background: var(--alerta-amarelo-fundo);
+}
+
+.alerta-nome {
+    display: block;
+    color: var(--cor-texto);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.alerta-detalhe {
+    display: block;
+    color: var(--cor-secundaria);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.alerta-numeros {
+    display: flex;
+    gap: 12px;
+    color: var(--cor-secundaria);
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.alerta-numeros b {
+    color: var(--cor-texto);
+}
+
+.alerta-situacao {
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.alerta-esgotado .alerta-situacao {
+    background: var(--alerta-vermelho);
+    color: #FFFFFF;
+}
+
+.alerta-baixo .alerta-situacao {
+    background: var(--alerta-amarelo);
+    color: var(--alerta-amarelo-texto);
+}
+
+@media (max-width: 650px) {
+    .alertas-estoque-botao {
+        padding: 14px 16px;
+    }
+
+    .bloco .alertas-estoque-resumo {
+        padding: 0 16px 10px;
+    }
+
+    .alertas-estoque-lista {
+        margin: 0 16px 16px;
+    }
+
+    /* Celular: nome e situação na primeira linha, números embaixo */
+    .alerta-item {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .alerta-numeros {
+        grid-row: 2;
+        grid-column: 1 / -1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .alertas-estoque-painel,
+    .alertas-estoque-seta {
+        transition: none;
+    }
+}

@@ -1,6 +1,16 @@
 [
     {
         "data": "2026-12-23",
+        "titulo": "Painel mais organizado",
+        "melhorias": [
+            "Alertas de estoque em uma lista que abre e fecha, com contador",
+            "Produtos esgotados em vermelho no início da lista; estoque baixo em amarelo; tudo em dia em verde",
+            "Cada alerta mostra cor, tamanho, quantidade atual e estoque mínimo",
+            "Suporte via WhatsApp, Sair e versão logo abaixo de Configurações"
+        ]
+    },
+    {
+        "data": "2026-12-23",
         "titulo": "Vendas com várias peças e atualização automática",
         "melhorias": [
             "Uma venda pode ter várias peças, com busca por nome, código, cor ou tamanho",
