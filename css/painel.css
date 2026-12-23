@@ -106,7 +106,7 @@ button {
 }
 
 .btn-sair {
-    margin-top: auto;
+    margin-top: 20px; /* logo abaixo do menu, sem descer até o fim da tela */
     padding: 12px;
     border: 1px solid var(--cor-borda);
     border-radius: 8px;
@@ -1181,7 +1181,7 @@ button {
 
 /* SUPORTE VIA WHATSAPP (acima do Sair) */
 .btn-whatsapp {
-    margin-top: auto;
+    margin-top: 20px; /* logo abaixo de Configurações */
     display: flex;
     align-items: center;
     justify-content: center;
