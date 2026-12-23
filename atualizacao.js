@@ -234,12 +234,13 @@ window.viihAtualizacao = (() => {
         });
     }
 
-    // Renova no cache do navegador os arquivos desta página (o GitHub Pages pede 10 minutos de cache)
+    // Renova no cache do navegador os arquivos desta página (o GitHub Pages pede 10 minutos de cache).
+    // Um arquivo que falhar não trava a atualização: a versão nova já foi conferida no pwa.js.
     function renovarArquivos() {
         const enderecos = [...document.querySelectorAll('script[src], link[rel="stylesheet"]')]
             .map(elemento => elemento.src || elemento.href)
             .filter(endereco => new URL(endereco).origin === location.origin);
-        return Promise.all([location.href.split("#")[0], ...enderecos].map(endereco => buscar(endereco, "reload")));
+        return Promise.allSettled([location.href.split("#")[0], ...enderecos].map(endereco => buscar(endereco, "reload")));
     }
 
     async function aplicar(aPedido) {
