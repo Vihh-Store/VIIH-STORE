@@ -1,0 +1,180 @@
+/* =========================================
+   VIIH-STORE - AVISO DE ATUALIZAÇÃO, RODAPÉ E HISTÓRICO DE VERSÕES
+   Cores da identidade: vinho #782D43 e azul-petróleo #164E52
+========================================= */
+
+.aviso-atualizacao {
+    position: fixed;
+    right: 20px;
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    z-index: 9000;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    width: min(380px, calc(100% - 28px));
+    padding: 16px 48px 16px 18px;
+    border: 1px solid #E5E7EB;
+    border-left: 4px solid #164E52;
+    border-radius: 12px;
+    background: #FFFFFF;
+    color: #343A40;
+    box-shadow: 0 10px 35px rgba(30, 41, 59, 0.18);
+    font-size: 14px;
+    line-height: 1.5;
+    text-align: left;
+}
+
+.aviso-atualizacao[hidden],
+.aviso-atualizacao button[hidden] {
+    display: none;
+}
+
+.aviso-atualizacao [role="status"] {
+    flex: 1 1 100%;
+}
+
+.aviso-atualizacao strong {
+    display: block;
+    font-weight: 600;
+}
+
+.aviso-atualizacao p {
+    margin: 2px 0 0;
+    color: #6B7280;
+    font-size: 13px;
+}
+
+.segundos-atualizacao {
+    color: #164E52;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.segundos-atualizacao:empty {
+    display: none;
+}
+
+.aviso-atualizacao button,
+.janela-versoes button {
+    width: auto;
+    min-height: 44px;
+    margin: 0;
+    padding: 10px 18px;
+    border: none;
+    border-radius: 8px;
+    background: #782D43;
+    color: #FFFFFF;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.aviso-atualizacao button:hover,
+.janela-versoes button:hover {
+    background: #612236;
+}
+
+.aviso-atualizacao .fechar-atualizacao {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 44px;
+    padding: 0;
+    background: transparent;
+    color: #6B7280;
+    font-size: 22px;
+    font-weight: 400;
+}
+
+.aviso-atualizacao .fechar-atualizacao:hover {
+    background: transparent;
+    color: #343A40;
+}
+
+.aviso-atualizacao button:focus-visible,
+.janela-versoes button:focus-visible,
+.rodape-sistema button:focus-visible {
+    outline: 3px solid rgba(120, 45, 67, 0.35);
+    outline-offset: 1px;
+}
+
+/* RODAPÉ DO PAINEL */
+
+.coluna-conteudo {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.rodape-sistema {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    column-gap: 10px;
+    padding: 4px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+    color: #6B7280;
+    font-size: 12px;
+}
+
+.rodape-sistema button {
+    min-height: 44px;
+    padding: 4px 8px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #782D43;
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+/* HISTÓRICO DE VERSÕES */
+
+.janela-versoes {
+    width: min(520px, calc(100% - 32px));
+    max-height: 85vh;
+    margin: auto;
+    padding: 24px;
+    overflow-y: auto;
+    border: 1px solid #E5E7EB;
+    border-radius: 12px;
+    background: #FFFFFF;
+    color: #343A40;
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.janela-versoes::backdrop {
+    background: rgba(0, 0, 0, 0.55);
+}
+
+.janela-versoes h2 {
+    font-size: 19px;
+    font-weight: 600;
+}
+
+.janela-versoes > p,
+.janela-versoes time {
+    color: #6B7280;
+    font-size: 13px;
+}
+
+.janela-versoes section {
+    margin: 16px 0;
+    padding-left: 14px;
+    border-left: 3px solid #164E52;
+}
+
+.janela-versoes h3 {
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.janela-versoes ul {
+    margin-top: 4px;
+    padding-left: 18px;
+}

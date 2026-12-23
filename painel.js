@@ -5,9 +5,25 @@ const SUPABASE_URL = 'https://amcmuqdcjkyrzdjeoifl.supabase.co';
 
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_9d9mwTzubX6O_709D0QAbQ_VsYZ9NKM';
 
+// Conta os envios ao banco em andamento, para a atualização automática não recarregar a página no meio
+let gravacoesEmAndamento = 0;
+
+function buscarContandoGravacoes(endereco, opcoes) {
+    const pedido = fetch(endereco, opcoes);
+
+    if (!["GET", "HEAD"].includes(String(opcoes?.method || "GET").toUpperCase())) {
+        gravacoesEmAndamento++;
+        // A folga cobre o intervalo entre as etapas de uma mesma operação
+        const terminar = () => setTimeout(() => gravacoesEmAndamento--, 2000);
+        pedido.then(terminar, terminar);
+    }
+    return pedido;
+}
+
 const supabaseClient = createClient(
     SUPABASE_URL,
-    SUPABASE_PUBLISHABLE_KEY
+    SUPABASE_PUBLISHABLE_KEY,
+    { global: { fetch: buscarContandoGravacoes } }
 );
 
 // Verificar se existe usuário autenticado
@@ -176,6 +192,317 @@ function descricaoProduto(produto) {
         descricaoTamanho(produto.tamanho)
     ].filter(Boolean).join(" | ");
 }
+
+// ==========================================
+// CAMPO PESQUISÁVEL DE PRODUTO (Estoque → Movimentar estoque e Vendas → nova venda)
+// sufixo: final dos ids do campo ("estoque" ou "venda").
+// O ID do produto escolhido fica em #produto-<sufixo>, vazio enquanto nada for selecionado na lista.
+// ==========================================
+const SEPARADOR_PRODUTO = " · ";
+
+function htmlBuscaProduto(sufixo, dica = "Digite ou selecione um produto") {
+    return `
+                <div class="campo-busca-produto">
+                    <input
+                        type="text"
+                        inputmode="text"
+                        id="busca-produto-${sufixo}"
+                        placeholder="${dica}"
+                        aria-label="Produto"
+                        role="combobox"
+                        aria-autocomplete="list"
+                        aria-expanded="false"
+                        aria-controls="opcoes-produto-${sufixo}"
+                        autocomplete="off"
+                        spellcheck="false"
+                        required
+                    >
+                    <button type="button" class="limpar-busca-produto" aria-label="Limpar produto">×</button>
+                    <input type="hidden" id="produto-${sufixo}">
+                    <div id="opcoes-produto-${sufixo}" class="opcoes-produto" role="listbox" aria-label="Produtos" hidden></div>
+                </div>`;
+}
+
+// Liga o comportamento ao HTML acima. buscaCompleta: além do nome, procura no código, na categoria,
+// na cor e no tamanho. bloquearSemEstoque (venda): produto sem saldo aparece no fim e não pode ser escolhido.
+// aoMudar é chamada quando o produto escolhido muda ou é limpo.
+function criarBuscaProduto({ sufixo, mostrarPreco = false, buscaCompleta = false, bloquearSemEstoque = false, aoMudar = () => {} }) {
+    const busca = document.getElementById("busca-produto-" + sufixo);
+    const escolhido = document.getElementById("produto-" + sufixo);
+    const lista = document.getElementById("opcoes-produto-" + sufixo);
+    let produtos = [];
+    let aviso = "Carregando produtos...";
+    let opcaoAtiva = -1;
+    let opcional = false;
+
+    const semSaldo = produto => bloquearSemEstoque && !(Number(produto.quantidade) > 0);
+
+    // Ex.: "Short alfaiataria · Verde · M · Estoque: 3" (na venda, também o preço)
+    function textoOpcao(produto) {
+        const temPreco = mostrarPreco && produto.preco !== null && produto.preco !== undefined;
+        return [
+            String(produto.nome ?? "").trim(),
+            String(produto.cor ?? "").trim(),
+            descricaoTamanho(produto.tamanho),
+            semSaldo(produto) ? "Sem estoque" : "Estoque: " + (produto.quantidade ?? 0),
+            temPreco && Number(produto.preco).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }),
+            buscaCompleta && String(produto.codigo ?? "").trim() && "Cód. " + produto.codigo.trim()
+        ].filter(Boolean).join(SEPARADOR_PRODUTO);
+    }
+
+    function produtoPorId(id) {
+        return produtos.find(produto => String(produto.id) === String(id)) || null;
+    }
+
+    // Sem produto escolhido, o navegador não deixa enviar o formulário.
+    // Quando o campo é opcional, só o texto digitado sem escolher impede o envio.
+    function validar() {
+        const podeFicarVazio = opcional && !busca.value.trim();
+        busca.required = !opcional;
+        busca.setCustomValidity(escolhido.value || podeFicarVazio ? "" : "Selecione um produto da lista.");
+    }
+
+    // Guarda o ID escolhido
+    function definirEscolhido(id) {
+        const mudou = escolhido.value !== String(id);
+        escolhido.value = id;
+        validar();
+        // Se a pessoa já trocou de aba, não há mais nada na tela para atualizar
+        if (mudou && busca.isConnected) aoMudar();
+    }
+
+    function marcarOpcaoAtiva(indice) {
+        const opcoes = lista.querySelectorAll('[role="option"]');
+        opcaoAtiva = opcoes.length ? (indice + opcoes.length) % opcoes.length : -1;
+
+        opcoes.forEach((opcao, i) => opcao.classList.toggle("ativa", i === opcaoAtiva));
+
+        if (opcaoAtiva >= 0) {
+            busca.setAttribute("aria-activedescendant", opcoes[opcaoAtiva].id);
+            opcoes[opcaoAtiva].scrollIntoView({ block: "nearest" });
+        }
+    }
+
+    function abrir() {
+        // Com um produto já escolhido, mostra a lista completa para permitir a troca.
+        // Ao editar o texto de um produto escolhido, vale só a parte do nome.
+        const termos = escolhido.value
+            ? []
+            : normalizarTexto(busca.value.split(SEPARADOR_PRODUTO)[0]).split(/\s+/).filter(Boolean);
+
+        const encontrados = produtos
+            .map(produto => {
+                const texto = normalizarTexto([
+                    produto.nome,
+                    ...(buscaCompleta ? [produto.codigo, produto.categoria, produto.cor, descricaoTamanho(produto.tamanho)] : [])
+                ].join(" "));
+                const palavras = texto.split(/[\s,;]+/);
+                return {
+                    produto,
+                    encontrado: termos.every(termo => texto.includes(termo)),
+                    exatas: termos.filter(termo => palavras.includes(termo)).length
+                };
+            })
+            .filter(({ encontrado }) => encontrado)
+            // Palavra inteira primeiro: em "bia p", o tamanho P vem antes da cor Preto
+            .sort((a, b) => (buscaCompleta ? b.exatas - a.exatas : 0) ||
+                // Na venda, os sem estoque vão para o fim
+                semSaldo(a.produto) - semSaldo(b.produto))
+            .map(({ produto }) => produto);
+
+        lista.replaceChildren(...encontrados.map(produto => {
+            const opcao = document.createElement("div");
+            opcao.id = "opcao-produto-" + produto.id;
+            opcao.dataset.id = produto.id;
+            opcao.setAttribute("role", "option");
+            opcao.setAttribute("aria-selected", String(produto.id) === escolhido.value);
+            if (semSaldo(produto)) opcao.setAttribute("aria-disabled", "true");
+            opcao.textContent = textoOpcao(produto);
+            return opcao;
+        }));
+
+        if (encontrados.length === 0) {
+            const semOpcoes = document.createElement("p");
+            semOpcoes.setAttribute("role", "status");
+            semOpcoes.textContent = aviso || "Nenhum produto encontrado";
+            lista.appendChild(semOpcoes);
+        }
+
+        // Nenhuma opção começa marcada: digitar não equivale a selecionar
+        opcaoAtiva = -1;
+        busca.removeAttribute("aria-activedescendant");
+        lista.hidden = false;
+        busca.setAttribute("aria-expanded", "true");
+        document.addEventListener("pointerup", fecharAoTocarFora);
+    }
+
+    function fechar() {
+        lista.hidden = true;
+        opcaoAtiva = -1;
+        busca.setAttribute("aria-expanded", "false");
+        busca.removeAttribute("aria-activedescendant");
+        document.removeEventListener("pointerup", fecharAoTocarFora);
+    }
+
+    // "pointerup" não dispara ao rolar a página com o dedo, então a lista não fecha sem querer
+    function fecharAoTocarFora(evento) {
+        if (!evento.target.closest(".campo-busca-produto")) fechar();
+    }
+
+    function escolher(id) {
+        const produto = produtoPorId(id);
+        if (!produto || semSaldo(produto)) return;
+
+        busca.value = textoOpcao(produto);
+        definirEscolhido(produto.id);
+        fechar();
+    }
+
+    // Celular: leva o campo para o alto da tela, para a lista não ficar escondida atrás do teclado
+    busca.addEventListener("focus", () => {
+        if (!matchMedia("(pointer: coarse) and (max-width: 650px)").matches) return;
+        setTimeout(() => {
+            if (document.activeElement === busca && busca.getBoundingClientRect().top > 24) {
+                busca.scrollIntoView({ block: "start", behavior: "smooth" });
+            }
+        }, 350);
+    });
+
+    busca.addEventListener("click", () => {
+        if (!lista.hidden) return;
+        // Seleciona o texto do produto escolhido, para a próxima digitação substituí-lo
+        if (escolhido.value) busca.select();
+        abrir();
+    });
+
+    // Limpa a pesquisa e já deixa o campo pronto (com o teclado aberto) para outro produto
+    busca.parentElement.querySelector(".limpar-busca-produto").addEventListener("click", () => {
+        busca.value = "";
+        definirEscolhido("");
+        busca.focus();
+        abrir();
+    });
+
+    // Qualquer mudança no texto desfaz a escolha anterior
+    busca.addEventListener("input", () => {
+        definirEscolhido("");
+        abrir();
+    });
+
+    busca.addEventListener("keydown", evento => {
+        const aberta = !lista.hidden;
+
+        if (evento.key === "ArrowDown" || evento.key === "ArrowUp") {
+            evento.preventDefault();
+            if (!aberta) abrir();
+            const desce = evento.key === "ArrowDown";
+            marcarOpcaoAtiva(opcaoAtiva < 0 ? (desce ? 0 : -1) : opcaoAtiva + (desce ? 1 : -1));
+        } else if (evento.key === "Enter" && aberta) {
+            // Com a lista aberta, Enter escolhe o item marcado e nunca envia o formulário
+            evento.preventDefault();
+            const opcao = lista.querySelector(".ativa");
+            // Código completo de um só produto: Enter já escolhe (serve para leitor de código de barras)
+            const digitado = normalizarTexto(busca.value);
+            const doCodigo = buscaCompleta && digitado
+                ? produtos.filter(produto => normalizarTexto(produto.codigo) === digitado)
+                : [];
+            if (opcao) escolher(opcao.dataset.id);
+            else if (doCodigo.length === 1) escolher(doCodigo[0].id);
+        } else if (evento.key === "Escape" && aberta) {
+            evento.preventDefault();
+            fechar();
+        } else if (evento.key === "Tab") {
+            fechar();
+        }
+    });
+
+    // Mantém o foco (e o teclado do celular) no campo ao tocar na lista
+    lista.addEventListener("mousedown", evento => evento.preventDefault());
+    lista.addEventListener("click", evento => {
+        const opcao = evento.target.closest('[role="option"]');
+        if (opcao) escolher(opcao.dataset.id);
+    });
+
+    busca.form.addEventListener("reset", () => {
+        definirEscolhido("");
+        fechar();
+    });
+
+    definirEscolhido("");
+
+    return {
+        // Cadastro do produto escolhido, ou null
+        produto: () => escolhido.value ? produtoPorId(escolhido.value) : null,
+
+        todos: () => produtos,
+
+        limpar() {
+            busca.value = "";
+            definirEscolhido("");
+            fechar();
+        },
+
+        definirOpcional(valor) {
+            opcional = valor;
+            validar();
+        },
+
+        // Busca os produtos da conta. Um produto já escolhido continua escolhido, com o saldo novo.
+        async carregar() {
+            const { data: usuario, error: erroUsuario } = await supabaseClient.auth.getUser();
+
+            if (erroUsuario || !usuario.user) {
+                produtos = [];
+                aviso = "Usuário não autenticado";
+            } else {
+                const { data, error } = await supabaseClient
+                    .from("produtos")
+                    .select("id, nome, codigo, categoria, cor, tamanho, quantidade, preco")
+                    .eq("user_id", usuario.user.id);
+
+                if (error) {
+                    console.error("Erro ao buscar produtos:", error);
+                    produtos = [];
+                    aviso = "Erro ao carregar produtos";
+                } else {
+                    produtos = (data || []).sort((a, b) =>
+                        textoOpcao(a).localeCompare(textoOpcao(b), "pt-BR", { numeric: true })
+                    );
+                    aviso = produtos.length ? "" : "Nenhum produto cadastrado";
+                }
+            }
+
+            if (escolhido.value) {
+                const atual = produtoPorId(escolhido.value);
+                busca.value = atual ? textoOpcao(atual) : "";
+                if (!atual) definirEscolhido("");
+            }
+
+            // Se a lista já estava aberta, mostra o que acabou de chegar
+            if (!lista.hidden) abrir();
+        }
+    };
+}
+
+// ==========================================
+// VENDA EM ANDAMENTO
+// Fica fora da aba Vendas para os itens não se perderem quando a pessoa consulta outra aba.
+// itens: [{ produto, cor, quantidade }]; tentativa: último envio ainda sem confirmação
+// ==========================================
+const vendaAberta = { itens: [], tentativa: null };
+
+// 32 caracteres hexadecimais (aceitos como uuid). crypto.randomUUID não existe em páginas sem https.
+function novaChaveDeOperacao() {
+    return [...crypto.getRandomValues(new Uint8Array(16))]
+        .map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// Consultada por atualizacao.js antes de recarregar a página
+window.viihOperacaoEmAndamento = () =>
+    gravacoesEmAndamento > 0 ||
+    vendaAberta.itens.length > 0 ||
+    vendaAberta.tentativa !== null ||
+    (produtoEmEdicao !== null && document.getElementById("form-produto") !== null);
 
 // Cores de um cadastro que junta várias: "Vermelho,preto" => ["Vermelho", "preto"]
 function listaDeCores(cor) {
@@ -964,9 +1291,7 @@ if (pagina === "estoque") {
 
             <form id="form-estoque">
 
-                <select id="produto-estoque" required>
-                    <option value="">Selecione o produto</option>
-                </select>
+                ${htmlBuscaProduto("estoque")}
 
                 <select id="tipo-movimento" required>
                     <option value="entrada">Entrada</option>
@@ -1011,40 +1336,8 @@ if (pagina === "estoque") {
         </section>
     `;
 
-carregarProdutosEstoque();
-     // CARREGAR PRODUTOS NO CAMPO DE ESTOQUE
-async function carregarProdutosEstoque() {
-
-    const seletor = document.getElementById("produto-estoque");
-
-    const { data: usuario, error: erroUsuario } =
-        await supabaseClient.auth.getUser();
-
-    if (erroUsuario || !usuario.user) {
-        seletor.innerHTML = '<option value="">Usuário não autenticado</option>';
-        return;
-    }
-
-    const { data, error } = await supabaseClient
-        .from("produtos")
-        .select("id, nome, quantidade")
-        .eq("user_id", usuario.user.id);
-
-    if (error) {
-        console.error("Erro ao buscar produtos:", error);
-        seletor.innerHTML = '<option value="">Erro ao carregar produtos</option>';
-        return;
-    }
-
-   seletor.innerHTML = '<option value="">Selecione o produto</option>';
-   (data || []).forEach(produto => {
-    const opcao = document.createElement("option");
-    opcao.value = produto.id;
-    opcao.textContent = produto.nome + " (Estoque: " + produto.quantidade + ")";
-    seletor.appendChild(opcao);
-});
-
-}
+const buscaProdutoEstoque = criarBuscaProduto({ sufixo: "estoque" });
+buscaProdutoEstoque.carregar();
 
 // REGISTRAR MOVIMENTAÇÃO DE ESTOQUE
 
@@ -1165,7 +1458,7 @@ async function registrarMovimentacao() {
 
     formularioEstoque.reset();
 
-    await carregarProdutosEstoque();
+    await buscaProdutoEstoque.carregar();
     await atualizarEstoqueAtual();
     await atualizarHistoricoEstoque();
 }
@@ -1294,20 +1587,25 @@ if (pagina === "vendas") {
                 </select>
 
                 <label>Produto</label>
-                <select id="produto-venda" required>
-                    <option value="">Selecione o produto</option>
-                </select>
+                ${htmlBuscaProduto("venda", "Pesquise: nome, código, cor, tamanho...")}
 
                 <div id="campo-cor-venda" hidden></div>
 
-                <label>Quantidade</label>
+                <label for="quantidade-venda">Quantidade</label>
                 <input
                     type="number"
+                    inputmode="numeric"
                     id="quantidade-venda"
                     min="1"
                     step="1"
-                    required
+                    value="1"
                 >
+
+                <button type="button" id="adicionar-item-venda" class="btn-secundario">
+                    Adicionar à venda
+                </button>
+
+                <div id="itens-venda" aria-live="polite"></div>
 
                 <label>Desconto</label>
                 <input
@@ -1334,6 +1632,7 @@ if (pagina === "vendas") {
                     placeholder="Observação (opcional)"
                 >
 
+                <p id="subtotal-venda">Subtotal: R$ 0,00</p>
                 <h3 id="total-venda">Total: R$ 0,00</h3>
 
                 <button type="submit">
@@ -1350,48 +1649,17 @@ if (pagina === "vendas") {
             </div>
         </section>
     `;
-// CARREGAR PRODUTOS NO CAMPO DE VENDAS
-    async function carregarProdutosVenda() {
-        const seletor = document.getElementById("produto-venda");
-
-        const { data: usuario, error: erroUsuario } =
-            await supabaseClient.auth.getUser();
-
-        if (erroUsuario || !usuario.user) {
-            seletor.innerHTML =
-                '<option value="">Usuário não autenticado</option>';
-            return;
+// CAMPO PESQUISÁVEL DE PRODUTO DA NOVA VENDA
+    const buscaProdutoVenda = criarBuscaProduto({
+        sufixo: "venda",
+        mostrarPreco: true,
+        buscaCompleta: true,
+        bloquearSemEstoque: true,
+        aoMudar: () => {
+            atualizarCorVenda();
+            atualizarTotalVenda();
         }
-
-        const { data, error } = await supabaseClient
-            .from("produtos")
-            .select("id, nome, cor, tamanho, quantidade, preco")
-            .eq("user_id", usuario.user.id);
-
-        if (error) {
-            console.error("Erro ao carregar produtos:", error);
-            seletor.innerHTML =
-                '<option value="">Erro ao carregar produtos</option>';
-            return;
-        }
-
-        seletor.innerHTML =
-            '<option value="">Selecione o produto</option>';
-
-        (data || []).forEach(produto => {
-            const opcao = document.createElement("option");
-            opcao.value = produto.id;
-            opcao.dataset.preco = produto.preco;
-            opcao.dataset.cor = String(produto.cor ?? "").trim();
-            // O value é o ID exato do cadastro: só o estoque dele é baixado
-            opcao.textContent =
-                descricaoProduto(produto) + " - Estoque: " +
-                produto.quantidade + " - R$ " +
-                Number(produto.preco).toFixed(2);
-
-            seletor.appendChild(opcao);
-        });
-    }
+    });
 // CARREGAR CLIENTES NO CAMPO DE VENDAS
 async function carregarClientesVenda() {
     const seletor = document.getElementById("cliente-venda");
@@ -1423,36 +1691,125 @@ async function carregarClientesVenda() {
         seletor.appendChild(opcao);
     });
 }
-    carregarProdutosVenda();
-    carregarClientesVenda();
-    // CALCULAR TOTAL AUTOMATICAMENTE
+
+    // ITENS E TOTAL DA VENDA
     const formularioVenda = document.getElementById("form-venda");
-    const produtoVenda = document.getElementById("produto-venda");
     const quantidadeVenda = document.getElementById("quantidade-venda");
     const descontoVenda = document.getElementById("desconto-venda");
     const totalVenda = document.getElementById("total-venda");
+    const itensVenda = document.getElementById("itens-venda");
+    const moedaVenda = centavos => (centavos / 100).toLocaleString("pt-BR", {
+        style: "currency",
+        currency: "BRL"
+    });
 
+    // Contas em centavos, para não acumular erro de arredondamento
+    const emCentavos = valor => Math.round(Number(valor || 0) * 100);
+    const subtotalItens = () => vendaAberta.itens.reduce(
+        (soma, item) => soma + emCentavos(item.produto.preco) * item.quantidade, 0
+    );
+    const quantidadeNaVenda = produtoId => vendaAberta.itens
+        .filter(item => item.produto.id === produtoId)
+        .reduce((soma, item) => soma + item.quantidade, 0);
+
+    // O produto selecionado e ainda não adicionado também conta: "Finalizar venda" o inclui
     function atualizarTotalVenda() {
-        const preco = Number(
-            produtoVenda.selectedOptions[0]?.dataset.preco || 0
-        );
+        const selecionado = buscaProdutoVenda.produto();
+        const quantidade = Math.max(0, Number(quantidadeVenda.value || 0));
+        const subtotal = subtotalItens() +
+            (selecionado ? emCentavos(selecionado.preco) * quantidade : 0);
+        const desconto = Math.max(0, emCentavos(descontoVenda.value));
 
-        const quantidade = Number(quantidadeVenda.value || 0);
-        const desconto = Math.max(0, Number(descontoVenda.value || 0));
+        document.getElementById("subtotal-venda").textContent =
+            "Subtotal: " + moedaVenda(subtotal) +
+            (selecionado && vendaAberta.itens.length ? " (inclui o produto selecionado acima)" : "");
+        totalVenda.textContent = "Total: " + moedaVenda(Math.max(0, subtotal - desconto));
+    }
 
-        const total = Math.max(0, (preco * quantidade) - desconto);
+    function mostrarItensVenda() {
+        itensVenda.replaceChildren(...vendaAberta.itens.map(item => {
+            const { produto } = item;
+            const nome = descricaoProduto({ ...produto, cor: item.cor });
+            const saldo = Number(produto.quantidade) || 0;
 
-        totalVenda.textContent = "Total: " +
-            total.toLocaleString("pt-BR", {
-                style: "currency",
-                currency: "BRL"
+            const linha = document.createElement("div");
+            linha.className = "item-venda";
+            linha.dataset.id = produto.id;
+
+            const descricao = document.createElement("p");
+            const titulo = document.createElement("strong");
+            titulo.textContent = nome;
+            descricao.append(
+                titulo,
+                `${item.quantidade} × ${moedaVenda(emCentavos(produto.preco))} = ` +
+                moedaVenda(emCentavos(produto.preco) * item.quantidade)
+            );
+            linha.appendChild(descricao);
+
+            if (quantidadeNaVenda(produto.id) > saldo) {
+                const aviso = document.createElement("p");
+                aviso.className = "aviso-saldo";
+                aviso.textContent = "Saldo disponível: " + saldo;
+                linha.appendChild(aviso);
+            }
+
+            const criarBotao = (texto, rotulo, desativado, acao) => {
+                const botao = document.createElement("button");
+                botao.type = "button";
+                botao.className = "btn-secundario";
+                botao.textContent = texto;
+                botao.setAttribute("aria-label", rotulo + ": " + nome);
+                botao.disabled = desativado;
+                botao.addEventListener("click", () => {
+                    acao();
+                    atualizarItensVenda();
+                });
+                return botao;
+            };
+            const quantidade = document.createElement("span");
+            quantidade.textContent = item.quantidade;
+
+            const acoes = document.createElement("div");
+            acoes.className = "acoes-item-venda";
+            acoes.append(
+                criarBotao("−", "Diminuir quantidade", item.quantidade <= 1, () => item.quantidade--),
+                quantidade,
+                criarBotao("+", "Aumentar quantidade", quantidadeNaVenda(produto.id) >= saldo, () => item.quantidade++),
+                criarBotao("Remover", "Remover da venda", false, () => {
+                    vendaAberta.itens = vendaAberta.itens.filter(outro => outro !== item);
+                })
+            );
+            linha.appendChild(acoes);
+            return linha;
+        }));
+    }
+
+    function atualizarItensVenda() {
+        mostrarItensVenda();
+        // Com itens na venda, o campo de produto pode ficar vazio ao finalizar
+        buscaProdutoVenda.definirOpcional(vendaAberta.itens.length > 0);
+        atualizarTotalVenda();
+    }
+
+    // Busca saldo e preço atuais e repassa aos itens que já estão na venda
+    async function atualizarProdutosVenda() {
+        await buscaProdutoVenda.carregar();
+
+        const cadastrados = buscaProdutoVenda.todos();
+        // Lista vazia = falha ao carregar: mantém os itens como estavam
+        if (cadastrados.length > 0) {
+            vendaAberta.itens.forEach(item => {
+                item.produto = cadastrados.find(produto => produto.id === item.produto.id) ||
+                    { ...item.produto, quantidade: 0 };
             });
+        }
+        if (formularioVenda.isConnected) atualizarItensVenda();
     }
 
     // Só aparece quando o cadastro junta várias cores: pergunta qual foi vendida
     function atualizarCorVenda() {
         const area = document.getElementById("campo-cor-venda");
-        const cor = produtoVenda.selectedOptions[0]?.dataset.cor || "";
+        const cor = String(buscaProdutoVenda.produto()?.cor ?? "").trim();
         const cores = listaDeCores(cor);
 
         area.replaceChildren();
@@ -1481,18 +1838,98 @@ async function carregarClientesVenda() {
         area.append(rotulo, campo);
     }
 
-    produtoVenda.addEventListener("change", atualizarCorVenda);
+    // Passa o produto selecionado para os itens da venda. Lança erro se algo estiver faltando.
+    function incluirProdutoSelecionado() {
+        const produto = buscaProdutoVenda.produto();
+        const quantidade = Number(quantidadeVenda.value);
+
+        if (!produto) {
+            throw new Error("Selecione um produto da lista.");
+        }
+
+        if (!Number.isInteger(quantidade) || quantidade <= 0) {
+            throw new Error("Informe uma quantidade válida.");
+        }
+
+        // Cadastro com várias cores: vale a cor escolhida na venda
+        const cores = listaDeCores(produto.cor);
+        let cor = String(produto.cor ?? "").trim();
+
+        if (cores.length > 1 || corGenerica(produto.cor)) {
+            cor = document.getElementById("cor-venda")?.value.trim() || "";
+
+            if (!cor || corGenerica(cor) || listaDeCores(cor).length > 1 ||
+                (cores.length > 1 && !cores.includes(cor))) {
+                throw new Error("Informe uma única cor vendida.");
+            }
+        }
+
+        const saldo = Number(produto.quantidade) || 0;
+        const jaNaVenda = quantidadeNaVenda(produto.id);
+
+        if (jaNaVenda + quantidade > saldo) {
+            throw new Error(
+                `Estoque insuficiente de ${descricaoProduto(produto)}. Disponível: ${saldo}` +
+                (jaNaVenda ? ` (${jaNaVenda} já nesta venda).` : ".")
+            );
+        }
+
+        const repetido = vendaAberta.itens.find(item =>
+            item.produto.id === produto.id && normalizarTexto(item.cor) === normalizarTexto(cor)
+        );
+
+        if (repetido) {
+            repetido.quantidade += quantidade;
+        } else {
+            vendaAberta.itens.push({ produto, cor, quantidade });
+        }
+
+        buscaProdutoVenda.limpar();
+        quantidadeVenda.value = "1";
+        atualizarItensVenda();
+    }
+
+    function adicionarItemVenda() {
+        try {
+            incluirProdutoSelecionado();
+            // No computador, já fica pronto para a próxima peça; no celular, abriria o teclado sobre a lista
+            if (matchMedia("(pointer: fine)").matches) {
+                document.getElementById("busca-produto-venda").focus();
+            }
+        } catch (erro) {
+            alert(erro.message);
+            // O saldo pode ter mudado em outro aparelho
+            atualizarProdutosVenda();
+        }
+    }
+
+    document.getElementById("adicionar-item-venda").addEventListener("click", adicionarItemVenda);
+    quantidadeVenda.addEventListener("keydown", evento => {
+        // Enter na quantidade adiciona a peça, em vez de finalizar a venda
+        if (evento.key !== "Enter") return;
+        evento.preventDefault();
+        adicionarItemVenda();
+    });
+
     formularioVenda.addEventListener("reset", () => setTimeout(atualizarCorVenda));
-    produtoVenda.addEventListener("change", atualizarTotalVenda);
     quantidadeVenda.addEventListener("input", atualizarTotalVenda);
     descontoVenda.addEventListener("input", atualizarTotalVenda);
+
+    atualizarItensVenda();
+    atualizarProdutosVenda();
+    carregarClientesVenda();
 // FINALIZAR E REGISTRAR VENDA
+// Venda, itens e baixa no estoque são gravados juntos no banco, em uma operação única
+// (supabase/migrations/20261219120000_registrar_venda_varios_itens.sql).
 
 formularioVenda.addEventListener("submit", async (event) => {
     event.preventDefault();
 
     const botao = formularioVenda.querySelector('button[type="submit"]');
+    if (botao.disabled) return;
     botao.disabled = true;
+    // Nada muda na venda enquanto ela está sendo gravada
+    formularioVenda.inert = true;
 
     try {
         const { data: usuario, error: erroUsuario } =
@@ -1502,135 +1939,58 @@ formularioVenda.addEventListener("submit", async (event) => {
             throw new Error("Usuário não autenticado.");
         }
 
-        const user = usuario.user;
+        if (buscaProdutoVenda.produto()) incluirProdutoSelecionado();
 
-        const clienteId = document.getElementById("cliente-venda").value;
-        const produtoId = produtoVenda.value;
-        const quantidade = Number(quantidadeVenda.value);
-        const desconto = Number(descontoVenda.value || 0);
-        const pagamento = document.getElementById("pagamento-venda").value;
-        const observacao = document.getElementById("observacao-venda").value;
-
-        if (!produtoId || !Number.isInteger(quantidade) || quantidade <= 0) {
-            throw new Error("Selecione um produto e informe uma quantidade válida.");
+        if (vendaAberta.itens.length === 0) {
+            throw new Error("Adicione pelo menos um produto à venda.");
         }
+
+        const pagamento = document.getElementById("pagamento-venda").value;
 
         if (!pagamento) {
             throw new Error("Selecione a forma de pagamento.");
         }
 
-        // Buscar produto no banco
-        const { data: produto, error: erroProduto } = await supabaseClient
-            .from("produtos")
-            .select("id, nome, cor, tamanho, quantidade, preco")
-            .eq("id", produtoId)
-            .eq("user_id", user.id)
-            .single();
+        const desconto = Number(descontoVenda.value || 0);
 
-        if (erroProduto || !produto) {
-            throw new Error("Não foi possível localizar o produto.");
-        }
-
-        // Cadastro com várias cores: vale a cor escolhida na venda
-        const cores = listaDeCores(produto.cor);
-        let corVendida = String(produto.cor ?? "").trim();
-
-        if (cores.length > 1 || corGenerica(produto.cor)) {
-            corVendida = document.getElementById("cor-venda")?.value.trim() || "";
-
-            if (!corVendida || corGenerica(corVendida) || listaDeCores(corVendida).length > 1 ||
-                (cores.length > 1 && !cores.includes(corVendida))) {
-                throw new Error("Informe uma única cor vendida. Se o campo de cor não aparecer, abra a aba Vendas novamente.");
-            }
-        }
-
-        const estoqueAtual = Number(produto.quantidade);
-        const preco = Number(produto.preco);
-        const subtotal = preco * quantidade;
-
-        if (quantidade > estoqueAtual) {
-            throw new Error("Estoque insuficiente para realizar a venda.");
-        }
-
-        if (!Number.isFinite(desconto) || desconto < 0 || desconto > subtotal) {
+        if (!Number.isFinite(desconto) || desconto < 0 || emCentavos(desconto) > subtotalItens()) {
             throw new Error("Informe um desconto válido.");
         }
 
-        const total = subtotal - desconto;
+        const dados = {
+            p_itens: vendaAberta.itens.map(item => ({
+                produto_id: item.produto.id,
+                cor: item.cor,
+                quantidade: item.quantidade,
+                preco_unitario: Number(item.produto.preco || 0)
+            })),
+            p_desconto: desconto,
+            p_forma_pagamento: pagamento,
+            p_cliente_id: document.getElementById("cliente-venda").value || null,
+            p_observacao: document.getElementById("observacao-venda").value
+        };
 
-        // Registrar venda
-        const { data: venda, error: erroVenda } = await supabaseClient
-            .from("vendas")
-            .insert({
-                cliente_id: clienteId || null,
-                user_id: user.id,
-                subtotal: subtotal,
-                desconto: desconto,
-                total: total,
-                forma_pagamento: pagamento,
-                observacao: observacao
-            })
-            .select("id")
-            .single();
-
-        if (erroVenda) {
-            throw erroVenda;
+        // Repetir o mesmo envio usa a mesma chave, e o banco não grava a venda duas vezes
+        const conteudo = JSON.stringify(dados);
+        if (vendaAberta.tentativa?.conteudo !== conteudo) {
+            vendaAberta.tentativa = { conteudo, chave: novaChaveDeOperacao() };
         }
 
-        // Registrar item da venda
-        const { error: erroItem } = await supabaseClient
-            .from("itens_venda")
-            .insert({
-                venda_id: venda.id,
-                produto_id: produto.id,
-                user_id: user.id,
-                nome_produto: produto.nome,
-                // Cópia do momento da venda: editar o produto depois não muda o histórico
-                cor_produto: corVendida,
-                tamanho_produto: String(produto.tamanho ?? "").trim(),
-                quantidade: quantidade,
-                preco_unitario: preco,
-                subtotal: subtotal
-            });
+        const { error } = await supabaseClient.rpc("registrar_venda", {
+            p_chave: vendaAberta.tentativa.chave,
+            ...dados
+        });
 
-        if (erroItem) {
-            console.error(erroItem);
-
-            await supabaseClient
-                .from("vendas")
-                .delete()
-                .eq("id", venda.id)
-                .eq("user_id", user.id);
-
-            throw erroItem;
+        if (error) {
+            // Sem código = não houve resposta do banco (internet caiu, por exemplo)
+            throw new Error(error.code
+                ? mensagemErroVenda(error)
+                : "não houve resposta, e a venda pode ter sido gravada. Verifique a internet e toque em " +
+                  "Finalizar venda de novo, sem mudar nada: ela não será duplicada.");
         }
 
-        // Atualizar estoque
-        const { error: erroEstoque } = await supabaseClient
-            .from("produtos")
-            .update({
-                quantidade: estoqueAtual - quantidade
-            })
-            .eq("id", produto.id)
-            .eq("user_id", user.id);
-
-        if (erroEstoque) {
-            console.error(erroEstoque);
-
-            await supabaseClient
-                .from("itens_venda")
-                .delete()
-                .eq("venda_id", venda.id)
-                .eq("user_id", user.id);
-
-            await supabaseClient
-                .from("vendas")
-                .delete()
-                .eq("id", venda.id)
-                .eq("user_id", user.id);
-
-            throw erroEstoque;
-        }
+        vendaAberta.itens = [];
+        vendaAberta.tentativa = null;
 
         alert("Venda realizada com sucesso!");
 
@@ -1639,9 +1999,7 @@ formularioVenda.addEventListener("submit", async (event) => {
         // A venda já foi gravada: uma falha ao recarregar as listas (por exemplo,
         // se a pessoa trocou de aba) não deve aparecer como falha da venda.
         try {
-            atualizarTotalVenda();
-            await carregarProdutosVenda();
-            await carregarHistoricoVendas();
+            await recarregarVendas();
         } catch (erroAtualizacaoTela) {
             console.error("Venda registrada, mas a tela não foi atualizada:", erroAtualizacaoTela);
         }
@@ -1649,8 +2007,11 @@ formularioVenda.addEventListener("submit", async (event) => {
     } catch (erro) {
         console.error("Erro ao finalizar venda:", erro);
         alert("Não foi possível finalizar a venda: " + erro.message);
+        // Preço ou saldo podem ter mudado; os itens continuam na venda. Sem await, para não prender a tela
+        atualizarProdutosVenda();
 
     } finally {
+        formularioVenda.inert = false;
         botao.disabled = false;
     }
 });
@@ -1782,6 +2143,7 @@ Data: ${new Date(venda.created_at).toLocaleString("pt-BR")}
 `;
 
     const modal = document.createElement("div");
+    modal.dataset.janelaAberta = ""; // adia a atualização automática
 
 Object.assign(modal.style, {
     position: "fixed",
@@ -1864,7 +2226,7 @@ document.body.appendChild(modal);
         const acoes = document.createElement("div");
         Object.assign(acoes.style, { display: "flex", flexWrap: "wrap", columnGap: "10px" });
         acoes.appendChild(botaoDetalhes);
-        // O sistema registra um produto por venda; só esse formato pode ser editado
+        // A edição no banco (atualizar_venda) só aceita vendas com um único item
         if (itensDaVenda.length === 1) acoes.appendChild(botaoEditar);
         acoes.appendChild(botaoExcluir);
 
@@ -1958,12 +2320,7 @@ async function recarregarVendas() {
     if (!formularioVenda.isConnected) return;
 
     // Atualiza o estoque na lista de produtos sem perder uma venda que esteja sendo preenchida
-    const produtoSelecionado = produtoVenda.value;
-    await carregarProdutosVenda();
-    if (produtoVenda.value !== produtoSelecionado) {
-        produtoVenda.value = produtoSelecionado;
-    }
-    atualizarTotalVenda();
+    await atualizarProdutosVenda();
     await carregarHistoricoVendas();
 }
 
@@ -2713,6 +3070,7 @@ formConfig.addEventListener("submit", (event) => {
         JSON.stringify(configuracoes)
     );
 
+    window.viihAtualizacao?.formularioSalvo(formConfig);
     alert("Configurações salvas com sucesso!");
 });
 
@@ -2728,3 +3086,8 @@ formConfig.addEventListener("submit", (event) => {
     });
 
 });
+
+// Depois de uma atualização automática, volta para a aba que estava aberta
+if (window.viihAtualizacao?.abaAnterior) {
+    document.querySelector(`.menu a[data-pagina="${CSS.escape(window.viihAtualizacao.abaAnterior)}"]`)?.click();
+}

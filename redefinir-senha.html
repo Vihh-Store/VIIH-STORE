@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <!-- O link do e-mail traz um código de acesso no endereço: não repassar a outros sites -->
+    <meta name="referrer" content="no-referrer">
+
+    <title>VIIH-STORE - Nova senha</title>
+
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/atualizacao.css">
+    <meta name="theme-color" content="#164E52">
+    <link rel="icon" type="image/png" sizes="192x192" href="icones/icone-192.png">
+    <script src="pwa.js" defer></script>
+    <script src="atualizacao.js" defer></script>
+</head>
+<body>
+<main class="painel">
+    <section class="login-container">
+        <div class="login-card">
+
+            <div class="login-logo">♡</div>
+            <h1>VIIH-STORE</h1>
+            <p class="subtitulo">Moda Feminina</p>
+
+            <h2>Criar nova senha</h2>
+
+            <p id="mensagemSenha" role="status">Verificando o link...</p>
+
+            <!-- Mesmos ids da tela de login, para usar o mesmo visual de css/style.css -->
+            <form id="formLogin" hidden>
+                <label for="novaSenha">Nova senha (mínimo de 8 caracteres)</label>
+                <input type="password" id="novaSenha" autocomplete="new-password" minlength="8" required>
+
+                <label for="confirmarSenha">Repita a nova senha</label>
+                <input type="password" id="confirmarSenha" autocomplete="new-password" minlength="8" required>
+
+                <button type="submit" id="btnEntrar">SALVAR NOVA SENHA</button>
+            </form>
+
+            <p class="rodape-login"><a href="index.html">Voltar ao login</a></p>
+
+            <p class="assinatura-dev">
+                Desenvolvido por <strong>Versátil Sistemas</strong><br>
+                Desenvolvedor: Eder S.
+            </p>
+
+        </div>
+    </section>
+</main>
+<script type="module" src="redefinir-senha.js"></script>
+</body>
+</html>

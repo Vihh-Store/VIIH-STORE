@@ -14,11 +14,13 @@
     <link rel="manifest" href="manifest.webmanifest">
     <meta name="theme-color" content="#164E52">
     <link rel="icon" type="image/png" sizes="192x192" href="icones/icone-192.png">
-    <link rel="apple-touch-icon" href="icones/apple-touch-icon.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="icones/vstory-180.png">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-title" content="VIIH-STORE">
+    <meta name="apple-mobile-web-app-title" content="VStory">
+    <link rel="stylesheet" href="css/atualizacao.css">
     <script src="pwa.js" defer></script>
+    <script src="atualizacao.js" defer></script>
 </head>
 
 <body>
@@ -65,6 +67,7 @@
         </aside>
 
         <!-- CONTEÚDO PRINCIPAL -->
+        <div class="coluna-conteudo">
         <main class="conteudo" id="conteudo-principal">
 
             <header class="topo">
@@ -131,6 +134,12 @@
 </section>
 
         </main>
+
+        <footer class="rodape-sistema">
+            <span data-versao-sistema></span>
+            <button type="button" data-historico-versoes>Versões e melhorias</button>
+        </footer>
+        </div>
 
     </div>
 <script type="module" src="painel.js"></script>

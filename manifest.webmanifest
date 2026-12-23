@@ -1,6 +1,6 @@
 {
-    "name": "VIIH-STORE — Sistema de Gestão",
-    "short_name": "VIIH-STORE",
+    "name": "VStory",
+    "short_name": "VStory",
     "description": "Sistema de gestão da VIIH STORE — Moda Feminina.",
     "lang": "pt-BR",
     "start_url": "./painel.html",
@@ -10,8 +10,8 @@
     "background_color": "#F5F6F8",
     "theme_color": "#164E52",
     "icons": [
-        { "src": "icones/icone-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-        { "src": "icones/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-        { "src": "icones/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+        { "src": "icones/vstory-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+        { "src": "icones/vstory-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+        { "src": "icones/vstory-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
     ]
 }

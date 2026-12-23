@@ -1,11 +1,11 @@
 // =========================================
 // VIIH-STORE - PWA (instalação como aplicativo) e versão do sistema
-// A cada publicação, atualize VIIH_VERSAO (igual à VERSAO de sw.js).
+// A versão é trocada a cada publicação por .github/workflows/publicar.yml. Publicando sem ele,
 // A versão aparece embaixo da assinatura, no login e no menu do painel,
 // para conferir no celular se a versão nova já chegou.
 // =========================================
 
-const VIIH_VERSAO = "2026.12.17.2";
+const VIIH_VERSAO = "2026.12.19";
 
 document.querySelectorAll(".assinatura-dev").forEach(assinatura => {
     const versao = document.createElement("span");
@@ -15,9 +15,13 @@ document.querySelectorAll(".assinatura-dev").forEach(assinatura => {
     assinatura.appendChild(versao);
 });
 
+document.querySelectorAll("[data-versao-sistema]").forEach(elemento => {
+    elemento.textContent = "VIIH-STORE · Versão " + VIIH_VERSAO;
+});
+
 if ("serviceWorker" in navigator && window.isSecureContext) {
     window.addEventListener("load", () => {
-        navigator.serviceWorker.register("sw.js").catch(erro => {
+        navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(erro => {
             console.warn("Não foi possível ativar o modo aplicativo (PWA):", erro);
         });
     });

@@ -100,6 +100,10 @@ body {
     text-align: left;
 }
 
+#formLogin[hidden] {
+    display: none;
+}
+
 /* Campos E-mail e Senha: mesmo padrão dos formulários do painel (css/painel.css) */
 #formLogin input {
     width: 100%;
@@ -182,6 +186,21 @@ body {
 .rodape-login {
     margin-top: 20px;
     text-align: center;
+}
+
+/* Links para Termos de Uso e Política de Privacidade */
+.links-legais {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0 16px;
+    margin-top: 8px;
+    font-size: 13px;
+}
+
+.links-legais a {
+    padding: 6px 0;
+    color: #782D43;
 }
 
 /* Assinatura da empresa desenvolvedora */

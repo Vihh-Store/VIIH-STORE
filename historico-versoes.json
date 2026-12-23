@@ -1,0 +1,41 @@
+[
+    {
+        "data": "2026-12-23",
+        "titulo": "Vendas com várias peças e atualização automática",
+        "melhorias": [
+            "Uma venda pode ter várias peças, com busca por nome, código, cor ou tamanho",
+            "Campo de produto com digitação em Vendas e em Estoque, que abre o teclado do celular",
+            "Busca de produto também pela categoria; produto sem estoque aparece no fim, sem poder ser escolhido",
+            "O sistema avisa e se atualiza sozinho, sem interromper o que está em andamento",
+            "Novo ícone VStory na tela inicial do celular",
+            "Histórico de versões no rodapé",
+            "\"Esqueci minha senha\" agora abre uma página para criar a nova senha"
+        ]
+    },
+    {
+        "data": "2026-12-17",
+        "titulo": "Editar e excluir vendas",
+        "melhorias": [
+            "Vendas podem ser editadas ou excluídas pelo histórico, com o estoque corrigido",
+            "Busca no estoque atual por nome, cor, tamanho ou código"
+        ]
+    },
+    {
+        "data": "2026-12-15",
+        "titulo": "Vendas por cor",
+        "melhorias": [
+            "A cor e o tamanho vendidos ficam registrados na venda",
+            "Relatório de vendas por cor"
+        ]
+    },
+    {
+        "data": "2026-12-13",
+        "titulo": "Aplicativo no celular e tamanhos por categoria",
+        "melhorias": [
+            "O sistema pode ser instalado como aplicativo no celular e no computador",
+            "Tamanhos e numerações conforme a categoria do produto",
+            "Suporte via WhatsApp no menu",
+            "Tema natalino"
+        ]
+    }
+]

@@ -5,10 +5,15 @@ const SUPABASE_URL = 'https://amcmuqdcjkyrzdjeoifl.supabase.co';
 
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_9d9mwTzubX6O_709D0QAbQ_VsYZ9NKM';
 
+// Se o link do e-mail de recuperação cair no login, leva para a página da nova senha
+const linkDeSenha = /[#&](type=recovery|error_code=)/.test(location.hash);
+if (linkDeSenha) location.replace("redefinir-senha.html" + location.hash);
+
 // Criar conexão
 const supabaseClient = createClient(
     SUPABASE_URL,
-    SUPABASE_PUBLISHABLE_KEY
+    SUPABASE_PUBLISHABLE_KEY,
+    { auth: { detectSessionInUrl: !linkDeSenha } }
 );
 
 // Mensagem de retorno do login
@@ -92,7 +97,9 @@ document.querySelector("#esqueciSenha").addEventListener("click", async (event) 
         return;
     }
 
-    const { error } = await supabaseClient.auth.resetPasswordForEmail(email);
+    const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
+        redirectTo: new URL("redefinir-senha.html", location.href).href
+    });
 
     if (error) {
         mensagem.textContent = "Não foi possível enviar o e-mail: " + error.message;
