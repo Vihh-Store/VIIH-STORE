@@ -1,0 +1,95 @@
+# VIIH-STORE - Publicação no GitHub Pages com versão automática
+#
+# Requer, uma única vez: Settings > Pages > Build and deployment > Source = "GitHub Actions".
+# A cada envio para a branch main, gera uma versão nova (data + número da publicação)
+# e a grava em version.json, pwa.js e sw.js da cópia publicada. Os arquivos do repositório não mudam.
+name: Publicar VIIH-STORE
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Uma publicação por vez, sem interromper a que já começou
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publicacao.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Conferir se os arquivos JavaScript abrem sem erro
+        run: |
+          for arquivo in painel.js script.js redefinir-senha.js; do
+            cp "$arquivo" "$RUNNER_TEMP/conferir.mjs"
+            node --check "$RUNNER_TEMP/conferir.mjs"
+          done
+          for arquivo in pwa.js atualizacao.js sw.js; do node --check "$arquivo"; done
+
+      - name: Gerar a versão e montar o site
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $utf8 = New-Object System.Text.UTF8Encoding $false
+          $raiz = (Get-Location).Path
+          $site = Join-Path $raiz '_site'
+
+          # Horário de Brasília (UTC-3). Ex.: 2026.12.19.45
+          $agora = [DateTime]::UtcNow
+          $versao = $agora.AddHours(-3).ToString('yyyy.MM.dd') + '.' + $env:GITHUB_RUN_NUMBER
+          if ([int]$env:GITHUB_RUN_ATTEMPT -gt 1) { $versao += '.' + $env:GITHUB_RUN_ATTEMPT }
+
+          # Cópias de segurança, SQL e a pasta 'github' (sem ponto, criada por engano) não fazem parte do site
+          New-Item -ItemType Directory -Force $site | Out-Null
+          Get-ChildItem $raiz |
+              Where-Object { $_.Name -notin '_site', '.github', 'github', 'backup', 'supabase' -and $_.Name -notlike '*.zip' -and $_.Name -notlike '*backup*' } |
+              Copy-Item -Destination $site -Recurse
+
+          function Set-Versao($arquivo, $constante) {
+              $caminho = Join-Path $site $arquivo
+              $texto = [IO.File]::ReadAllText($caminho, $utf8)
+              $padrao = [regex]('const ' + $constante + ' = "[^"]*";')
+              if ($padrao.Matches($texto).Count -ne 1) { throw "Não encontrei a versão em $arquivo" }
+              [IO.File]::WriteAllText($caminho, $padrao.Replace($texto, "const $constante = `"$versao`";"), $utf8)
+          }
+          Set-Versao 'pwa.js' 'VIIH_VERSAO'
+          Set-Versao 'sw.js' 'VERSAO'
+
+          # Faltou um arquivo no envio? Para aqui, e o site que está no ar continua como está
+          $sw = [IO.File]::ReadAllText((Join-Path $site 'sw.js'), $utf8)
+          $bloco = [regex]::Match($sw, '(?s)const ESSENCIAIS = \[(.*?)\]').Groups[1].Value
+          $essenciais = @([regex]::Matches($bloco, '"\./([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+          if ($essenciais.Count -eq 0) { throw 'Lista ESSENCIAIS não encontrada em sw.js' }
+          $faltando = @($essenciais | Where-Object { -not (Test-Path (Join-Path $site $_)) })
+          if ($faltando.Count -gt 0) { throw "Faltou enviar: $($faltando -join ', ')" }
+          $null = [IO.File]::ReadAllText((Join-Path $site 'historico-versoes.json'), $utf8) | ConvertFrom-Json
+
+          # Rascunho com dados a confirmar não vai ao ar
+          $rascunhos = @(Get-ChildItem $site -Filter *.html | Where-Object { [IO.File]::ReadAllText($_.FullName, $utf8).Contains('<mark>[CONFIRMAR') })
+          if ($rascunhos.Count -gt 0) { throw "Página com [CONFIRMAR]: $($rascunhos.Name -join ', ')" }
+
+          $dados = [ordered]@{
+              versao = $versao
+              publicadoEm = $agora.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
+              commit = $env:GITHUB_SHA
+          }
+          [IO.File]::WriteAllText((Join-Path $site 'version.json'), ($dados | ConvertTo-Json), $utf8)
+          Write-Output "Versão publicada: $versao"
+
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: publicacao
+        uses: actions/deploy-pages@v5
