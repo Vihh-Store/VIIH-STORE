@@ -74,3 +74,22 @@ jobs:
           $faltando = @($essenciais | Where-Object { -not (Test-Path (Join-Path $site $_)) })
           if ($faltando.Count -gt 0) { throw "Faltou enviar: $($faltando -join ', ')" }
           $null = [IO.File]::ReadAllText((Join-Path $site 'historico-versoes.json'), $utf8) | ConvertFrom-Json
+
+          # Rascunho com dados a confirmar não vai ao ar
+          $rascunhos = @(Get-ChildItem $site -Filter *.html | Where-Object { [IO.File]::ReadAllText($_.FullName, $utf8).Contains('<mark>[CONFIRMAR') })
+          if ($rascunhos.Count -gt 0) { throw "Página com [CONFIRMAR]: $($rascunhos.Name -join ', ')" }
+
+          $dados = [ordered]@{
+              versao = $versao
+              publicadoEm = $agora.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
+              commit = $env:GITHUB_SHA
+          }
+          [IO.File]::WriteAllText((Join-Path $site 'version.json'), ($dados | ConvertTo-Json), $utf8)
+          Write-Output "Versão publicada: $versao"
+
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: publicacao
+        uses: actions/deploy-pages@v5
