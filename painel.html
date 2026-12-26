@@ -115,18 +115,45 @@
     </div>
 </div>
 
-               <div class="bloco">
-    <h3>🏆 Produtos Mais Vendidos</h3>
-    <p id="ranking-produtos">Nenhuma venda registrada.</p>
+               <div class="bloco alertas-estoque lista-painel" id="bloco-ranking-produtos" data-estado="carregando">
+    <h3 class="alertas-estoque-titulo">
+        <button type="button" class="alertas-estoque-botao" id="ranking-produtos-botao"
+                aria-expanded="false" aria-controls="ranking-produtos-painel">
+            <span class="alertas-estoque-icone" aria-hidden="true">🏆</span>
+            <span class="alertas-estoque-nome">Produtos Mais Vendidos</span>
+            <span class="alertas-estoque-contador" id="ranking-produtos-contador">…</span>
+            <span class="alertas-estoque-seta" aria-hidden="true"></span>
+        </button>
+    </h3>
+
+    <div class="alertas-estoque-painel" id="ranking-produtos-painel" inert>
+        <div class="alertas-estoque-conteudo">
+            <p class="alertas-estoque-resumo" id="ranking-produtos-resumo">Carregando...</p>
+            <ul class="alertas-estoque-lista" id="ranking-produtos"></ul>
+        </div>
+    </div>
 </div>
 
             </section>
 
-           <!-- ÚLTIMAS VENDAS -->
-<section class="bloco">
-    <h3>🛍️ Últimas Vendas</h3>
+           <!-- ÚLTIMAS VENDAS: lista recolhível, montada em painel.js (mostrarListaPainel) -->
+<section class="bloco alertas-estoque lista-painel" id="bloco-ultimas-vendas" data-estado="carregando">
+    <h3 class="alertas-estoque-titulo">
+        <button type="button" class="alertas-estoque-botao" id="ultimas-vendas-botao"
+                aria-expanded="false" aria-controls="ultimas-vendas-painel">
+            <span class="alertas-estoque-icone" aria-hidden="true">🛍️</span>
+            <span class="alertas-estoque-nome">Últimas Vendas</span>
+            <span class="alertas-estoque-contador" id="ultimas-vendas-contador">…</span>
+            <span class="alertas-estoque-seta" aria-hidden="true"></span>
+        </button>
+    </h3>
 
-    <p id="ultimas-vendas">Nenhuma venda registrada até o momento.</p>
+    <div class="alertas-estoque-painel" id="ultimas-vendas-painel" inert>
+        <div class="alertas-estoque-conteudo">
+            <p class="alertas-estoque-resumo" id="ultimas-vendas-resumo">Carregando...</p>
+            <ul class="alertas-estoque-lista" id="ultimas-vendas"></ul>
+        </div>
+    </div>
 </section>
 
             <!-- ALERTAS DE ESTOQUE: lista recolhível, montada em painel.js (mostrarAlertasEstoque) -->

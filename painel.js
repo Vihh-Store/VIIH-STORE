@@ -455,10 +455,11 @@ function criarBuscaProduto({ sufixo, mostrarPreco = false, buscaCompleta = false
                 produtos = [];
                 aviso = "Usuário não autenticado";
             } else {
-                const { data, error } = await supabaseClient
-                    .from("produtos")
-                    .select("id, nome, codigo, categoria, cor, tamanho, quantidade, preco")
-                    .eq("user_id", usuario.user.id);
+                const { data, error } = await buscarTodosRegistros(
+                    "produtos",
+                    "id, nome, codigo, categoria, cor, tamanho, quantidade, preco",
+                    usuario.user.id
+                );
 
                 if (error) {
                     console.error("Erro ao buscar produtos:", error);
@@ -589,11 +590,7 @@ async function listarProdutos() {
         return;
     }
 
-    const { data, error } = await supabaseClient
-        .from("produtos")
-        .select("*")
-        .eq("user_id", user.id)
-        .order("id", { ascending: false });
+    const { data, error } = await buscarTodosRegistros("produtos", "*", user.id);
 
     if (error) {
         console.error(error);
@@ -608,7 +605,8 @@ async function listarProdutos() {
         return;
     }
 
-   data.forEach(produto => {
+    // Últimos cadastrados primeiro
+    data.reverse().forEach(produto => {
         const item = document.createElement("div");
         item.className = "item-lista";
 
@@ -739,35 +737,53 @@ const conteudoPrincipal = document.querySelector("#conteudo-principal");
 
 // Guardar o conteúdo original do painel
 const painelOriginal = conteudoPrincipal.innerHTML;
-// Consultar todos os registros com paginação
-async function buscarTodosRegistros(tabela, campos, usuarioId) {
+// O Supabase devolve no máximo 1000 linhas por consulta: busca em partes até acabar.
+// criarConsulta precisa devolver uma consulta nova, em ordem fixa, a cada chamada.
+async function buscarEmPartes(criarConsulta) {
     const registros = [];
     const limite = 500;
-    let inicio = 0;
 
     while (true) {
-        const { data, error } = await supabaseClient
-            .from(tabela)
-            .select(campos)
-            .eq("user_id", usuarioId)
-            .order("id", { ascending: true })
-            .range(inicio, inicio + limite - 1);
+        const { data, error } = await criarConsulta()
+            .range(registros.length, registros.length + limite - 1);
 
-        if (error) {
-            return { data: null, error };
-        }
+        if (error) return { data: null, error };
+        if (data.length === 0) return { data: registros, error: null };
 
         registros.push(...data);
+    }
+}
 
-        if (data.length === 0) {
-            break;
-        }
+// Consultar todos os registros da conta. filtrar: condições extras da consulta
+function buscarTodosRegistros(tabela, campos, usuarioId, filtrar = consulta => consulta) {
+    return buscarEmPartes(() => filtrar(
+        supabaseClient.from(tabela).select(campos).eq("user_id", usuarioId)
+    ).order("id", { ascending: true }));
+}
 
-        inicio += data.length;
+// Itens das vendas informadas. Os ids vão no endereço da consulta: em grupos, ele não passa do limite
+async function buscarItensDasVendas(idsVendas) {
+    const grupos = [];
+    for (let i = 0; i < idsVendas.length; i += 100) grupos.push(idsVendas.slice(i, i + 100));
+
+    const itens = [];
+    // Até 5 consultas ao mesmo tempo
+    for (let i = 0; i < grupos.length; i += 5) {
+        const respostas = await Promise.all(grupos.slice(i, i + 5).map(ids =>
+            buscarEmPartes(() => supabaseClient.from("itens_venda").select("*")
+                .in("venda_id", ids).order("id", { ascending: true }))
+        ));
+
+        const falha = respostas.find(({ error }) => error);
+        if (falha) return { data: null, error: falha.error };
+
+        respostas.forEach(({ data }) => itens.push(...data));
     }
 
-    return { data: registros, error: null };
+    return { data: itens, error: null };
 }
+
+const maisRecentesPrimeiro = (a, b) => new Date(b.created_at) - new Date(a.created_at);
 
 // Vendas excluídas continuam no banco como "cancelada", mas não entram em nenhum total
 async function buscarVendasAtivas(usuarioId) {
@@ -802,20 +818,22 @@ function classificarAlertasEstoque(produtos) {
         );
 }
 
-// Abre e fecha a lista. O painel é remontado a cada volta, então o clique é ligado de novo (uma vez por montagem).
-function prepararAlertasEstoque() {
-    const botao = document.getElementById("alertas-estoque-botao");
-    const painel = document.getElementById("alertas-estoque-painel");
+// Abre e fecha as listas do painel (alertas, mais vendidos e últimas vendas).
+// O painel é remontado a cada volta, então o clique é ligado de novo (uma vez por montagem).
+function prepararListasRecolhiveis() {
+    document.querySelectorAll(".alertas-estoque-botao").forEach(botao => {
+        const painel = document.getElementById(botao.getAttribute("aria-controls"));
 
-    if (!botao || !painel || botao.dataset.pronto) return;
-    botao.dataset.pronto = "sim";
+        if (!painel || botao.dataset.pronto) return;
+        botao.dataset.pronto = "sim";
 
-    botao.addEventListener("click", () => {
-        const abrir = botao.getAttribute("aria-expanded") !== "true";
+        botao.addEventListener("click", () => {
+            const abrir = botao.getAttribute("aria-expanded") !== "true";
 
-        botao.setAttribute("aria-expanded", String(abrir));
-        painel.classList.toggle("aberto", abrir);
-        painel.inert = !abrir;
+            botao.setAttribute("aria-expanded", String(abrir));
+            painel.classList.toggle("aberto", abrir);
+            painel.inert = !abrir;
+        });
     });
 }
 
@@ -907,20 +925,89 @@ function mostrarAlertasEstoque(alertas) {
     });
 }
 
+// Preenche "Produtos Mais Vendidos" e "Últimas Vendas". O contador é a quantidade de itens da lista.
+// itens = [{ titulo, detalhe, valor }]; null = não foi possível consultar
+function mostrarListaPainel(id, itens, textoResumo = "") {
+    const bloco = document.getElementById("bloco-" + id);
+    const lista = document.getElementById(id);
+    const contador = document.getElementById(id + "-contador");
+    const resumo = document.getElementById(id + "-resumo");
+
+    if (!bloco || !lista || !contador || !resumo) return;
+
+    lista.replaceChildren();
+
+    if (!itens) {
+        bloco.dataset.estado = "erro";
+        contador.textContent = "!";
+        contador.setAttribute("aria-label", "não foi possível carregar");
+        resumo.textContent = "Não foi possível carregar agora. Volte ao Painel para tentar de novo.";
+        return;
+    }
+
+    bloco.dataset.estado = itens.length > 0 ? "com-itens" : "vazio";
+    contador.textContent = itens.length;
+    contador.setAttribute("aria-label", textoQuantidade(itens.length, "item na lista", "itens na lista"));
+    resumo.textContent = itens.length > 0 ? textoResumo : "Nenhuma venda registrada.";
+
+    itens.forEach(({ titulo, detalhe, valor }) => {
+        const item = document.createElement("li");
+        item.className = "alerta-item lista-painel-item";
+
+        const info = document.createElement("div");
+        info.className = "alerta-info";
+
+        [["strong", "alerta-nome", titulo], ["span", "alerta-detalhe", detalhe]].forEach(([tag, classe, texto]) => {
+            if (!texto) return;
+            const elemento = document.createElement(tag);
+            elemento.className = classe;
+            elemento.textContent = texto;
+            info.appendChild(elemento);
+        });
+
+        const destaque = document.createElement("span");
+        destaque.className = "lista-painel-valor";
+        destaque.textContent = valor;
+
+        item.append(info, destaque);
+        lista.appendChild(item);
+    });
+}
+
+// Um número que não pôde ser consultado não pode aparecer como zero
+function indicarFalhaNoPainel(...ids) {
+    ids.forEach(id => {
+        const elemento = document.getElementById(id);
+        if (!elemento) return;
+        if (elemento.closest(".lista-painel")) {
+            mostrarListaPainel(id, null);
+            return;
+        }
+        elemento.textContent = elemento.closest(".card")
+            ? "Indisponível"
+            : "Não foi possível carregar agora. Volte ao Painel para tentar de novo.";
+    });
+}
+
 // Carregar indicadores do painel
 async function carregarIndicadoresPainel() {
         const painelAtual = document.getElementById("vendas-hoje");
 
     if (!painelAtual) return;
 
+    prepararListasRecolhiveis();
+
     const { data: { user }, error } =
         await supabaseClient.auth.getUser();
 
     if (error || !user) {
-        console.error("Usuário não autenticado.");
+        console.error("Painel sem usuário confirmado:", error);
+        if (!painelAtual.isConnected) return;
+        indicarFalhaNoPainel("total-produtos", "estoque-baixo", "vendas-hoje", "vendas-mes",
+            "grafico-vendas", "ranking-produtos", "ultimas-vendas");
+        mostrarAlertasEstoque(null);
         return;
     }
-    prepararAlertasEstoque();
     // Consultar produtos cadastrados
 const { data: produtos, error: erroProdutos } =
     await buscarTodosRegistros(
@@ -930,27 +1017,17 @@ const { data: produtos, error: erroProdutos } =
     );
 if (!painelAtual.isConnected) return;
 if (erroProdutos) {
+    // As vendas não dependem dos produtos: continua para mostrá-las
     console.error("Erro ao carregar produtos:", erroProdutos);
+    indicarFalhaNoPainel("total-produtos", "estoque-baixo");
     mostrarAlertasEstoque(null);
-    return;
-}
-    // Atualizar total de produtos cadastrados
-const totalProdutos = document.getElementById("total-produtos");
+} else {
+    const produtosEstoqueBaixo = classificarAlertasEstoque(produtos);
 
-if (totalProdutos) {
-    totalProdutos.textContent = produtos.length;
+    document.getElementById("total-produtos").textContent = produtos.length;
+    document.getElementById("estoque-baixo").textContent = produtosEstoqueBaixo.length + " itens";
+    mostrarAlertasEstoque(produtosEstoqueBaixo);
 }
-    // Identificar produtos esgotados ou com estoque baixo
-const produtosEstoqueBaixo = classificarAlertasEstoque(produtos);
-
-// Atualizar indicador de estoque baixo
-const estoqueBaixo = document.getElementById("estoque-baixo");
-
-if (estoqueBaixo) {
-    estoqueBaixo.textContent = produtosEstoqueBaixo.length + " itens";
-}
-    // Exibir alertas de estoque (lista recolhível)
-mostrarAlertasEstoque(produtosEstoqueBaixo);
 // Consultar vendas registradas
 const { data: vendas, error: erroVendas } =
     await buscarVendasAtivas(user.id);
@@ -962,6 +1039,7 @@ if (vendas) {
 }
 if (erroVendas) {
     console.error("Erro ao carregar vendas:", erroVendas);
+    indicarFalhaNoPainel("vendas-hoje", "vendas-mes", "grafico-vendas", "ranking-produtos", "ultimas-vendas");
     return;
 }
     // Calcular vendas de hoje
@@ -1077,6 +1155,15 @@ if (graficoVendas) {
         graficoVendas.appendChild(coluna);
     });
 }
+    // Exibir últimas vendas
+mostrarListaPainel("ultimas-vendas", vendas.slice(0, 5).map(venda => ({
+    titulo: new Date(venda.created_at).toLocaleDateString("pt-BR"),
+    detalhe: venda.forma_pagamento || "Não informado",
+    valor: Number(venda.total).toLocaleString("pt-BR", {
+        style: "currency",
+        currency: "BRL"
+    })
+})), "Vendas mais recentes");
     // Consultar itens vendidos
 const { data: itensVendidos, error: erroItens } =
     await buscarTodosRegistros(
@@ -1087,6 +1174,7 @@ const { data: itensVendidos, error: erroItens } =
 if (!painelAtual.isConnected) return;
 if (erroItens) {
     console.error("Erro ao consultar itens vendidos:", erroItens);
+    indicarFalhaNoPainel("ranking-produtos");
     return;
 }
     // Calcular ranking dos produtos mais vendidos
@@ -1111,56 +1199,10 @@ const produtosMaisVendidos = Array.from(ranking.values())
     .sort((a, b) => b.quantidade - a.quantidade)
     .slice(0, 5);
     // Exibir ranking dos produtos mais vendidos
-const rankingProdutos = document.getElementById("ranking-produtos");
-
-if (rankingProdutos) {
-    rankingProdutos.replaceChildren();
-
-    if (produtosMaisVendidos.length === 0) {
-        rankingProdutos.textContent = "Nenhuma venda registrada.";
-    } else {
-        produtosMaisVendidos.forEach((produto, indice) => {
-            const item = document.createElement("span");
-
-            item.style.display = "block";
-            item.style.marginBottom = "10px";
-
-            item.textContent =
-                (indice + 1) + "º - " +
-                produto.nome + " | " +
-                produto.quantidade + " unidades";
-
-            rankingProdutos.appendChild(item);
-        });
-    }
-}
-    // Exibir últimas vendas
-const ultimasVendas = document.getElementById("ultimas-vendas");
-
-if (ultimasVendas) {
-    ultimasVendas.replaceChildren();
-
-    if (vendas.length === 0) {
-        ultimasVendas.textContent = "Nenhuma venda registrada.";
-    } else {
-        vendas.slice(0, 5).forEach(venda => {
-            const item = document.createElement("span");
-
-            item.style.display = "block";
-            item.style.marginBottom = "10px";
-
-            item.textContent =
-                new Date(venda.created_at).toLocaleDateString("pt-BR") +
-                " | " + venda.forma_pagamento +
-                " | " + Number(venda.total).toLocaleString("pt-BR", {
-                    style: "currency",
-                    currency: "BRL"
-                });
-
-            ultimasVendas.appendChild(item);
-        });
-    }
-}
+mostrarListaPainel("ranking-produtos", produtosMaisVendidos.map((produto, indice) => ({
+    titulo: (indice + 1) + "º - " + produto.nome,
+    valor: textoQuantidade(produto.quantidade, "unidade", "unidades")
+})), "Por quantidade vendida");
 }
 carregarIndicadoresPainel();
 
@@ -1621,10 +1663,11 @@ async function atualizarEstoqueAtual() {
 
     if (!usuario.user) return;
 
-    const { data, error } = await supabaseClient
-        .from("produtos")
-        .select("nome, cor, tamanho, codigo, categoria, quantidade")
-        .eq("user_id", usuario.user.id);
+    const { data, error } = await buscarTodosRegistros(
+        "produtos",
+        "nome, cor, tamanho, codigo, categoria, quantidade",
+        usuario.user.id
+    );
 
     if (error) {
         lista.textContent = "Erro ao carregar estoque.";
@@ -1644,11 +1687,11 @@ async function atualizarHistoricoEstoque() {
 
     if (!usuario.user) return;
 
-    const { data, error } = await supabaseClient
-        .from("movimentacoes_estoque")
-        .select("tipo, quantidade, observacao, created_at, produto_id")
-        .eq("user_id", usuario.user.id)
-        .order("created_at", { ascending: false });
+    const { data, error } = await buscarTodosRegistros(
+        "movimentacoes_estoque",
+        "tipo, quantidade, observacao, created_at, produto_id",
+        usuario.user.id
+    );
 
     if (error) {
         lista.textContent = "Erro ao carregar histórico.";
@@ -1656,10 +1699,13 @@ async function atualizarHistoricoEstoque() {
         return;
     }
 
-    const { data: produtos } = await supabaseClient
-        .from("produtos")
-        .select("id, nome")
-        .eq("user_id", usuario.user.id);
+    data.sort(maisRecentesPrimeiro);
+
+    const { data: produtos, error: erroProdutos } =
+        await buscarTodosRegistros("produtos", "id, nome", usuario.user.id);
+
+    // Sem os nomes, o histórico ainda é útil: mostra "Produto" no lugar
+    if (erroProdutos) console.error("Erro ao carregar os nomes dos produtos:", erroProdutos);
 
     const nomes = Object.fromEntries(
         (produtos || []).map(p => [p.id, p.nome])
@@ -1786,10 +1832,7 @@ async function carregarClientesVenda() {
         return;
     }
 
-    const { data, error } = await supabaseClient
-        .from("clientes")
-        .select("id, nome")
-        .eq("user_id", usuario.user.id);
+    const { data, error } = await buscarTodosRegistros("clientes", "id, nome", usuario.user.id);
 
     if (error) {
         console.error("Erro ao carregar clientes:", error);
@@ -2143,12 +2186,9 @@ async function carregarHistoricoVendas() {
         return;
     }
 
-    const { data: vendas, error } = await supabaseClient
-        .from("vendas")
-        .select("*")
-        .eq("user_id", usuario.user.id)
-        .eq("status", "concluida")
-        .order("created_at", { ascending: false });
+    const { data: vendas, error } = await buscarTodosRegistros(
+        "vendas", "*", usuario.user.id, consulta => consulta.eq("status", "concluida")
+    );
 
     if (error) {
         console.error(error);
@@ -2161,37 +2201,51 @@ async function carregarHistoricoVendas() {
         return;
     }
 
-    const { data: clientes } = await supabaseClient
-        .from("clientes")
-        .select("id, nome")
-        .eq("user_id", usuario.user.id);
+    vendas.sort(maisRecentesPrimeiro);
 
-    const ids = vendas.map(v => v.id);
+    const [
+        { data: clientes, error: erroClientes },
+        { data: itens, error: erroItens }
+    ] = await Promise.all([
+        buscarTodosRegistros("clientes", "id, nome", usuario.user.id),
+        buscarItensDasVendas(vendas.map(venda => venda.id))
+    ]);
 
-    const { data: itens } = await supabaseClient
-        .from("itens_venda")
-        .select("*")
-        .in("venda_id", ids);
+    // Sem os itens, as vendas apareceriam como se não tivessem produtos
+    if (erroItens) {
+        console.error("Erro ao carregar os itens das vendas:", erroItens);
+        lista.textContent = "Erro ao carregar os produtos das vendas. Abra Vendas novamente para tentar de novo.";
+        return;
+    }
+
+    if (erroClientes) console.error("Erro ao carregar os clientes das vendas:", erroClientes);
 
     const nomesClientes = Object.fromEntries(
         (clientes || []).map(c => [c.id, c.nome])
     );
+    const nomeDoCliente = venda => nomesClientes[venda.cliente_id] ||
+        (venda.cliente_id && erroClientes ? "Não foi possível carregar o nome" : "Não informado");
+
+    const itensPorVenda = new Map();
+    itens.forEach(item => {
+        if (!itensPorVenda.has(item.venda_id)) itensPorVenda.set(item.venda_id, []);
+        itensPorVenda.get(item.venda_id).push(item);
+    });
 
     lista.innerHTML = "";
 
     vendas.forEach(venda => {
+        const itensDaVenda = itensPorVenda.get(venda.id) || [];
         const bloco = document.createElement("div");
         bloco.className = "item-lista";
 
         const cliente = document.createElement("strong");
         cliente.textContent =
-            "Cliente: " + (nomesClientes[venda.cliente_id] || "Não informado");
+            "Cliente: " + nomeDoCliente(venda);
 
         bloco.appendChild(cliente);
 
-        (itens || [])
-            .filter(item => item.venda_id === venda.id)
-            .forEach(item => {
+        itensDaVenda.forEach(item => {
                 const produto = document.createElement("p");
                 produto.textContent =
                     [item.nome_produto, corItemVendido(item), tamanhoItemVendido(item)]
@@ -2222,10 +2276,7 @@ botaoDetalhes.textContent = "Ver detalhes";
 
 botaoDetalhes.addEventListener("click", () => {
 
-    const itensVenda = (itens || [])
-        .filter(item => item.venda_id === venda.id);
-
-    const produtosTexto = itensVenda.map(item =>
+    const produtosTexto = itensDaVenda.map(item =>
         `${item.nome_produto}
 Cor: ${corItemVendido(item)}
 Tamanho: ${tamanhoItemVendido(item) || "Não se aplica"}
@@ -2239,7 +2290,7 @@ Preço unitário: ${Number(item.preco_unitario).toLocaleString("pt-BR", {
     const detalhes = `
 DETALHES DA VENDA
 
-Cliente: ${nomesClientes[venda.cliente_id] || "Não informado"}
+Cliente: ${nomeDoCliente(venda)}
 
 Produtos:
 ${produtosTexto}
@@ -2324,8 +2375,6 @@ modal.appendChild(caixa);
 document.body.appendChild(modal);
 });
 
-        const itensDaVenda = (itens || []).filter(item => item.venda_id === venda.id);
-
         const botaoEditar = botaoComIcone("Editar", "#2563eb",
             '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>');
         botaoEditar.addEventListener("click", () => {
@@ -2335,7 +2384,7 @@ document.body.appendChild(modal);
         const botaoExcluir = botaoComIcone("Excluir", "#dc2626",
             '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v5"/><path d="M14 11v5"/>');
         botaoExcluir.addEventListener("click", () => {
-            confirmarExclusaoVenda(venda, itensDaVenda, nomesClientes[venda.cliente_id]);
+            confirmarExclusaoVenda(venda, itensDaVenda, nomeDoCliente(venda));
         });
 
         const acoes = document.createElement("div");
@@ -2451,7 +2500,7 @@ function confirmarExclusaoVenda(venda, itensDaVenda, nomeCliente) {
     `);
 
     janela.querySelector("#excluir-venda-resumo").textContent = [
-        "Cliente: " + (nomeCliente || "Não informado"),
+        "Cliente: " + nomeCliente,
         ...itensDaVenda.map(item =>
             "Produto: " + [item.nome_produto, corItemVendido(item), tamanhoItemVendido(item)]
                 .filter(Boolean).join(" | ") + " - Quantidade: " + item.quantidade
@@ -2479,10 +2528,11 @@ function confirmarExclusaoVenda(venda, itensDaVenda, nomeCliente) {
 
 async function abrirEdicaoVenda(venda, item, clientes, botaoAbrir) {
     botaoAbrir.disabled = true;
-    const { data: produtos, error: erroProdutos } = await supabaseClient
-        .from("produtos")
-        .select("id, nome, codigo, cor, tamanho, quantidade, preco")
-        .eq("user_id", venda.user_id);
+    const { data: produtos, error: erroProdutos } = await buscarTodosRegistros(
+        "produtos",
+        "id, nome, codigo, cor, tamanho, quantidade, preco",
+        venda.user_id
+    );
     botaoAbrir.disabled = false;
 
     const produtoOriginal = (produtos || []).find(p => p.id === item.produto_id);
@@ -2724,22 +2774,19 @@ if (pagina === "clientes") {
 
         if (!usuario.user) return;
 
-        const { data, error } = await supabaseClient
-            .from("clientes")
-            .select("*")
-            .eq("user_id", usuario.user.id)
-            .order("created_at", { ascending: false });
-
-        if (error) {
-            console.error(error);
-            return;
-        }
+        const { data, error } = await buscarTodosRegistros("clientes", "*", usuario.user.id);
 
         const lista = document.getElementById("lista-clientes");
 
         if (!lista) return; // a pessoa já saiu da aba Clientes
 
-        lista.innerHTML = (data || []).map(cliente => `
+        if (error) {
+            console.error(error);
+            lista.textContent = "Erro ao carregar clientes.";
+            return;
+        }
+
+        lista.innerHTML = data.sort(maisRecentesPrimeiro).map(cliente => `
             <div class="item-lista">
                 <strong>${escaparHtml(cliente.nome)}</strong>
                 <p>Telefone: ${escaparHtml(cliente.telefone || "-")}</p>

@@ -1434,6 +1434,32 @@ button {
     background: var(--alerta-amarelo-fundo);
 }
 
+/* Mais vendidos e últimas vendas: mesmo padrão dos alertas, na cor do sistema */
+.bloco.lista-painel {
+    align-self: start;
+}
+
+.lista-painel[data-estado="com-itens"] { border-left-color: var(--cor-principal); }
+.lista-painel[data-estado="com-itens"] .alertas-estoque-contador { background: var(--cor-principal); color: #FFFFFF; }
+.lista-painel[data-estado="erro"] { border-left-color: var(--alerta-vermelho); }
+
+/* No máximo 5 itens: aparecem todos, sem rolagem interna */
+.lista-painel .alertas-estoque-lista {
+    max-height: none;
+}
+
+.alerta-item.lista-painel-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+    border-left-color: var(--cor-principal);
+}
+
+.lista-painel-valor {
+    color: var(--cor-texto);
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
 .alerta-nome {
     display: block;
     color: var(--cor-texto);

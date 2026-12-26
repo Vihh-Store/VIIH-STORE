@@ -1,5 +1,14 @@
 [
     {
+        "data": "2026-12-26",
+        "titulo": "Painel mais compacto e listas completas",
+        "melhorias": [
+            "Últimas Vendas e Produtos Mais Vendidos em listas que abrem e fecham, com contador",
+            "Produtos, estoque, movimentações, clientes e histórico de vendas aparecem completos, mesmo com mais de 1.000 registros",
+            "Quando uma informação não carrega, o sistema avisa em vez de mostrar zero"
+        ]
+    },
+    {
         "data": "2026-12-23",
         "titulo": "Painel mais organizado",
         "melhorias": [
