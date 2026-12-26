@@ -818,20 +818,22 @@ function classificarAlertasEstoque(produtos) {
         );
 }
 
-// Abre e fecha a lista. O painel é remontado a cada volta, então o clique é ligado de novo (uma vez por montagem).
-function prepararAlertasEstoque() {
-    const botao = document.getElementById("alertas-estoque-botao");
-    const painel = document.getElementById("alertas-estoque-painel");
+// Abre e fecha as listas do painel (alertas, mais vendidos e últimas vendas).
+// O painel é remontado a cada volta, então o clique é ligado de novo (uma vez por montagem).
+function prepararListasRecolhiveis() {
+    document.querySelectorAll(".alertas-estoque-botao").forEach(botao => {
+        const painel = document.getElementById(botao.getAttribute("aria-controls"));
 
-    if (!botao || !painel || botao.dataset.pronto) return;
-    botao.dataset.pronto = "sim";
+        if (!painel || botao.dataset.pronto) return;
+        botao.dataset.pronto = "sim";
 
-    botao.addEventListener("click", () => {
-        const abrir = botao.getAttribute("aria-expanded") !== "true";
+        botao.addEventListener("click", () => {
+            const abrir = botao.getAttribute("aria-expanded") !== "true";
 
-        botao.setAttribute("aria-expanded", String(abrir));
-        painel.classList.toggle("aberto", abrir);
-        painel.inert = !abrir;
+            botao.setAttribute("aria-expanded", String(abrir));
+            painel.classList.toggle("aberto", abrir);
+            painel.inert = !abrir;
+        });
     });
 }
 
@@ -923,11 +925,64 @@ function mostrarAlertasEstoque(alertas) {
     });
 }
 
+// Preenche "Produtos Mais Vendidos" e "Últimas Vendas". O contador é a quantidade de itens da lista.
+// itens = [{ titulo, detalhe, valor }]; null = não foi possível consultar
+function mostrarListaPainel(id, itens, textoResumo = "") {
+    const bloco = document.getElementById("bloco-" + id);
+    const lista = document.getElementById(id);
+    const contador = document.getElementById(id + "-contador");
+    const resumo = document.getElementById(id + "-resumo");
+
+    if (!bloco || !lista || !contador || !resumo) return;
+
+    lista.replaceChildren();
+
+    if (!itens) {
+        bloco.dataset.estado = "erro";
+        contador.textContent = "!";
+        contador.setAttribute("aria-label", "não foi possível carregar");
+        resumo.textContent = "Não foi possível carregar agora. Volte ao Painel para tentar de novo.";
+        return;
+    }
+
+    bloco.dataset.estado = itens.length > 0 ? "com-itens" : "vazio";
+    contador.textContent = itens.length;
+    contador.setAttribute("aria-label", textoQuantidade(itens.length, "item na lista", "itens na lista"));
+    resumo.textContent = itens.length > 0 ? textoResumo : "Nenhuma venda registrada.";
+
+    itens.forEach(({ titulo, detalhe, valor }) => {
+        const item = document.createElement("li");
+        item.className = "alerta-item lista-painel-item";
+
+        const info = document.createElement("div");
+        info.className = "alerta-info";
+
+        [["strong", "alerta-nome", titulo], ["span", "alerta-detalhe", detalhe]].forEach(([tag, classe, texto]) => {
+            if (!texto) return;
+            const elemento = document.createElement(tag);
+            elemento.className = classe;
+            elemento.textContent = texto;
+            info.appendChild(elemento);
+        });
+
+        const destaque = document.createElement("span");
+        destaque.className = "lista-painel-valor";
+        destaque.textContent = valor;
+
+        item.append(info, destaque);
+        lista.appendChild(item);
+    });
+}
+
 // Um número que não pôde ser consultado não pode aparecer como zero
 function indicarFalhaNoPainel(...ids) {
     ids.forEach(id => {
         const elemento = document.getElementById(id);
         if (!elemento) return;
+        if (elemento.closest(".lista-painel")) {
+            mostrarListaPainel(id, null);
+            return;
+        }
         elemento.textContent = elemento.closest(".card")
             ? "Indisponível"
             : "Não foi possível carregar agora. Volte ao Painel para tentar de novo.";
@@ -940,7 +995,7 @@ async function carregarIndicadoresPainel() {
 
     if (!painelAtual) return;
 
-    prepararAlertasEstoque();
+    prepararListasRecolhiveis();
 
     const { data: { user }, error } =
         await supabaseClient.auth.getUser();
@@ -1101,32 +1156,14 @@ if (graficoVendas) {
     });
 }
     // Exibir últimas vendas
-const ultimasVendas = document.getElementById("ultimas-vendas");
-
-if (ultimasVendas) {
-    ultimasVendas.replaceChildren();
-
-    if (vendas.length === 0) {
-        ultimasVendas.textContent = "Nenhuma venda registrada.";
-    } else {
-        vendas.slice(0, 5).forEach(venda => {
-            const item = document.createElement("span");
-
-            item.style.display = "block";
-            item.style.marginBottom = "10px";
-
-            item.textContent =
-                new Date(venda.created_at).toLocaleDateString("pt-BR") +
-                " | " + venda.forma_pagamento +
-                " | " + Number(venda.total).toLocaleString("pt-BR", {
-                    style: "currency",
-                    currency: "BRL"
-                });
-
-            ultimasVendas.appendChild(item);
-        });
-    }
-}
+mostrarListaPainel("ultimas-vendas", vendas.slice(0, 5).map(venda => ({
+    titulo: new Date(venda.created_at).toLocaleDateString("pt-BR"),
+    detalhe: venda.forma_pagamento || "Não informado",
+    valor: Number(venda.total).toLocaleString("pt-BR", {
+        style: "currency",
+        currency: "BRL"
+    })
+})), "Vendas mais recentes");
     // Consultar itens vendidos
 const { data: itensVendidos, error: erroItens } =
     await buscarTodosRegistros(
@@ -1162,29 +1199,10 @@ const produtosMaisVendidos = Array.from(ranking.values())
     .sort((a, b) => b.quantidade - a.quantidade)
     .slice(0, 5);
     // Exibir ranking dos produtos mais vendidos
-const rankingProdutos = document.getElementById("ranking-produtos");
-
-if (rankingProdutos) {
-    rankingProdutos.replaceChildren();
-
-    if (produtosMaisVendidos.length === 0) {
-        rankingProdutos.textContent = "Nenhuma venda registrada.";
-    } else {
-        produtosMaisVendidos.forEach((produto, indice) => {
-            const item = document.createElement("span");
-
-            item.style.display = "block";
-            item.style.marginBottom = "10px";
-
-            item.textContent =
-                (indice + 1) + "º - " +
-                produto.nome + " | " +
-                produto.quantidade + " unidades";
-
-            rankingProdutos.appendChild(item);
-        });
-    }
-}
+mostrarListaPainel("ranking-produtos", produtosMaisVendidos.map((produto, indice) => ({
+    titulo: (indice + 1) + "º - " + produto.nome,
+    valor: textoQuantidade(produto.quantidade, "unidade", "unidades")
+})), "Por quantidade vendida");
 }
 carregarIndicadoresPainel();
 
