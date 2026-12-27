@@ -51,6 +51,8 @@
         <symbol id="i-etiqueta" viewBox="0 0 24 24"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5"/></symbol>
         <symbol id="i-camadas" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></symbol>
         <symbol id="i-documento" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+        <symbol id="i-sino" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></symbol>
+        <symbol id="i-usuario" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></symbol>
         <symbol id="i-barras" viewBox="0 0 24 24"><rect x="3" y="12" width="5" height="9" rx="1.5" fill="currentColor" stroke="none"/><rect x="9.5" y="7" width="5" height="14" rx="1.5" fill="currentColor" stroke="none"/><rect x="16" y="3" width="5" height="18" rx="1.5" fill="currentColor" stroke="none"/></symbol>
     </svg>
 
@@ -99,6 +101,47 @@
 
         <!-- CONTEÚDO PRINCIPAL -->
         <div class="coluna-conteudo">
+        <!-- BARRA DO TOPO: sino de notificações e menu do perfil (painel.js, atualizarNotificacoes e preencherPerfil) -->
+        <div class="barra-topo">
+            <div class="notificacoes">
+                <button type="button" class="botao-sino" id="botao-notificacoes"
+                        aria-expanded="false" aria-controls="painel-notificacoes" aria-label="Notificações">
+                    <svg class="icone" aria-hidden="true"><use href="#i-sino"/></svg>
+                    <span class="sino-contador" id="sino-contador" aria-hidden="true" hidden></span>
+                </button>
+                <div class="menu-suspenso painel-notificacoes" id="painel-notificacoes" hidden>
+                    <p class="menu-suspenso-titulo">Notificações</p>
+                    <ul class="lista-notificacoes" id="lista-notificacoes">
+                        <li class="notificacao-vazia">Carregando...</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="perfil">
+                <button type="button" class="botao-perfil" id="botao-perfil"
+                        aria-expanded="false" aria-controls="menu-perfil">
+                    <span class="perfil-avatar" aria-hidden="true"><svg class="icone"><use href="#i-usuario"/></svg></span>
+                    <span class="perfil-nome" id="perfil-nome">Minha conta</span>
+                    <svg class="icone perfil-seta" aria-hidden="true"><use href="#i-seta"/></svg>
+                </button>
+                <div class="menu-suspenso menu-perfil" id="menu-perfil" hidden>
+                    <div class="perfil-cabecalho">
+                        <span class="perfil-avatar" aria-hidden="true"><svg class="icone"><use href="#i-usuario"/></svg></span>
+                        <span class="perfil-dados">
+                            <strong id="perfil-nome-menu">Minha conta</strong>
+                            <span id="perfil-email"></span>
+                        </span>
+                    </div>
+                    <button type="button" class="perfil-opcao" data-ir="configuracoes">
+                        <svg class="icone" aria-hidden="true"><use href="#i-engrenagem"/></svg> Configurações
+                    </button>
+                    <button type="button" class="perfil-opcao perfil-sair">
+                        <svg class="icone" aria-hidden="true"><use href="#i-sair"/></svg> Sair
+                    </button>
+                </div>
+            </div>
+        </div>
+
         <main class="conteudo" id="conteudo-principal">
 
             <!-- BOAS-VINDAS: saudação com o nome da conta e a data de hoje (painel.js, mostrarSaudacao) -->

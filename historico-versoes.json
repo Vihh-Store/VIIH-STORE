@@ -1,6 +1,16 @@
 [
     {
         "data": "2026-12-27",
+        "titulo": "Sino de notificações e menu do perfil",
+        "melhorias": [
+            "Sino no canto superior direito com os produtos esgotados ou com estoque baixo; toque em um deles para abrir o Estoque",
+            "Menu do perfil ao lado do sino, com o seu nome, e-mail, Configurações e Sair",
+            "Menu lateral em vinho mais escuro",
+            "Tema natalino desligado"
+        ]
+    },
+    {
+        "data": "2026-12-27",
         "titulo": "Painel com visual novo",
         "melhorias": [
             "Novas cores em vinho e rosa, letra mais moderna e ícones no menu, nos cartões e nas listas",

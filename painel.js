@@ -83,7 +83,7 @@ configurarWhatsappSuporte();
 //       "desligado" → sempre no tema normal
 // ==========================================
 const TEMA_NATALINO = {
-    modo: "auto",
+    modo: "desligado", // desligado a pedido da loja em 27/12/2026 (para religar no fim do ano: "auto")
     inicio: { mes: 12, dia: 1 },  // 1º de dezembro
     fim: { mes: 1, dia: 6 }       // 6 de janeiro (Dia de Reis)
 };
@@ -106,7 +106,7 @@ document.body.classList.toggle("tema-natal", temaNatalinoAtivo());
 
 // TEMA ESCURO (Configurações > Aparência, cores no fim de css/painel.css)
 // A escolha fica guardada neste aparelho. O painel.html aplica o tema salvo antes de a página aparecer.
-const COR_BARRA_TEMA = { claro: "#3E1324", escuro: "#22090F" };
+const COR_BARRA_TEMA = { claro: "#360A1D", escuro: "#22090F" };
 
 function temaAtual() {
     return document.documentElement.dataset.tema === "escuro" ? "escuro" : "claro";
@@ -769,6 +769,177 @@ document.querySelector(".btn-sair").addEventListener("click", async () => {
     window.location.href = "index.html";
 
 });
+
+// ==========================================
+// BARRA DO TOPO: sino de notificações e menu do perfil (painel.html, .barra-topo)
+// Notificações = produtos esgotados ou com estoque baixo (os mesmos dos Alertas de Estoque).
+// Só lê dados: nada é gravado no banco.
+// ==========================================
+const botaoNotificacoes = document.getElementById("botao-notificacoes");
+const painelNotificacoes = document.getElementById("painel-notificacoes");
+const listaNotificacoes = document.getElementById("lista-notificacoes");
+const contadorSino = document.getElementById("sino-contador");
+const botaoPerfil = document.getElementById("botao-perfil");
+const menuPerfil = document.getElementById("menu-perfil");
+let notificacoesPedidas = 0;
+
+function abrirSuspenso(botao, painel, abrir) {
+    if (!botao || !painel) return;
+    botao.setAttribute("aria-expanded", String(abrir));
+    painel.hidden = !abrir;
+}
+
+// Fecha o sino e o perfil (menos o que for passado em "exceto")
+function fecharSuspensos(exceto) {
+    if (exceto !== painelNotificacoes) abrirSuspenso(botaoNotificacoes, painelNotificacoes, false);
+    if (exceto !== menuPerfil) abrirSuspenso(botaoPerfil, menuPerfil, false);
+}
+
+function iconeSprite(nome) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "icone");
+    svg.setAttribute("aria-hidden", "true");
+    const uso = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    uso.setAttribute("href", "#i-" + nome);
+    svg.appendChild(uso);
+    return svg;
+}
+
+function avisoNotificacao(texto) {
+    const aviso = document.createElement("li");
+    aviso.className = "notificacao-vazia";
+    aviso.textContent = texto;
+    listaNotificacoes.appendChild(aviso);
+}
+
+// alertas = lista de classificarAlertasEstoque(); null = não foi possível consultar
+function atualizarNotificacoes(alertas) {
+    if (!botaoNotificacoes || !listaNotificacoes || !contadorSino) return;
+    listaNotificacoes.replaceChildren();
+
+    const total = Array.isArray(alertas) ? alertas.length : 0;
+    contadorSino.hidden = total === 0;
+    contadorSino.textContent = total > 9 ? "9+" : String(total);
+    botaoNotificacoes.setAttribute("aria-label", total === 0
+        ? "Notificações: nenhuma"
+        : "Notificações: " + textoQuantidade(total, "produto em alerta", "produtos em alerta"));
+
+    if (!alertas) {
+        avisoNotificacao("Não foi possível carregar as notificações agora. Tente de novo em instantes.");
+        return;
+    }
+    if (total === 0) {
+        avisoNotificacao("Nenhuma notificação. Estoque em dia.");
+        return;
+    }
+
+    alertas.forEach(produto => {
+        const item = document.createElement("li");
+        const botao = document.createElement("button");
+        botao.type = "button";
+        botao.className = "notificacao notificacao-" + produto.situacao;
+
+        const icone = document.createElement("span");
+        icone.className = "notificacao-icone";
+        icone.appendChild(iconeSprite(produto.situacao === "esgotado" ? "alerta" : "pacote"));
+
+        const texto = document.createElement("span");
+        texto.className = "notificacao-texto";
+        const nome = document.createElement("strong");
+        nome.textContent = produto.nome || "Produto sem nome";
+        const detalhe = document.createElement("span");
+        detalhe.textContent = [
+            produto.situacao === "esgotado"
+                ? "Esgotado"
+                : `Estoque baixo: ${produto.quantidade} (mínimo ${produto.minimo})`,
+            produto.cor || "",
+            produto.tamanho ? "Tam. " + produto.tamanho : ""
+        ].filter(Boolean).join(" · ");
+        texto.append(nome, detalhe);
+
+        botao.append(icone, texto);
+        botao.addEventListener("click", () => {
+            fecharSuspensos();
+            document.querySelector('.menu a[data-pagina="estoque"]')?.click();
+        });
+        item.appendChild(botao);
+        listaNotificacoes.appendChild(item);
+    });
+}
+
+// Busca o estoque de agora (ao abrir o sino), para a lista não ficar velha depois de uma venda ou entrada
+async function carregarNotificacoes() {
+    const pedido = ++notificacoesPedidas;
+    const { data: { user } } = await supabaseClient.auth.getUser();
+    if (!user || pedido !== notificacoesPedidas) return;
+
+    const { data, error } = await buscarTodosRegistros(
+        "produtos",
+        "id, nome, cor, tamanho, quantidade, estoque_minimo",
+        user.id
+    );
+    if (pedido !== notificacoesPedidas) return;
+    if (error) {
+        console.warn("Notificações: não foi possível consultar o estoque.", error);
+        atualizarNotificacoes(null);
+        return;
+    }
+    atualizarNotificacoes(classificarAlertasEstoque(data || []));
+}
+
+botaoNotificacoes?.addEventListener("click", () => {
+    const abrir = painelNotificacoes.hidden;
+    fecharSuspensos(painelNotificacoes);
+    abrirSuspenso(botaoNotificacoes, painelNotificacoes, abrir);
+    if (abrir) carregarNotificacoes();
+});
+
+botaoPerfil?.addEventListener("click", () => {
+    const abrir = menuPerfil.hidden;
+    fecharSuspensos(menuPerfil);
+    abrirSuspenso(botaoPerfil, menuPerfil, abrir);
+});
+
+menuPerfil?.querySelector('[data-ir="configuracoes"]')?.addEventListener("click", () => {
+    fecharSuspensos();
+    document.querySelector('.menu a[data-pagina="configuracoes"]')?.click();
+});
+
+// Sair do menu do perfil usa o mesmo botão Sair do menu lateral
+menuPerfil?.querySelector(".perfil-sair")?.addEventListener("click", () => {
+    fecharSuspensos();
+    document.querySelector(".btn-sair").click();
+});
+
+// Clique fora ou tecla Esc fecham o que estiver aberto
+document.addEventListener("click", evento => {
+    if (!evento.target.closest(".notificacoes, .perfil")) fecharSuspensos();
+});
+
+document.addEventListener("keydown", evento => {
+    if (evento.key !== "Escape") return;
+    const aberto = painelNotificacoes && !painelNotificacoes.hidden ? botaoNotificacoes
+        : menuPerfil && !menuPerfil.hidden ? botaoPerfil : null;
+    if (aberto) {
+        fecharSuspensos();
+        aberto.focus();
+    }
+});
+
+// Nome e e-mail da conta no menu do perfil (o nome vem do cadastro da conta ou do perfil)
+async function preencherPerfil() {
+    const { data: { user } } = await supabaseClient.auth.getUser();
+    if (!user) return;
+    const nome = await nomeParaSaudacao(user);
+    const nomeTopo = document.getElementById("perfil-nome");
+    const nomeMenu = document.getElementById("perfil-nome-menu");
+    const email = document.getElementById("perfil-email");
+    if (nomeTopo) nomeTopo.textContent = nome || "Minha conta";
+    if (nomeMenu) nomeMenu.textContent = nome || "Minha conta";
+    if (email) email.textContent = user.email || "";
+}
+preencherPerfil();
+
 // NAVEGAÇÃO DO MENU LATERAL
 
 const conteudoPrincipal = document.querySelector("#conteudo-principal");
@@ -1384,6 +1555,8 @@ if (erroProdutos) {
     // Sem os produtos, só os alertas ficam sem dados; vendas, ranking e gráfico continuam
     console.error("Erro ao carregar produtos:", erroProdutos);
     mostrarAlertasEstoque(null);
+    notificacoesPedidas++;
+    atualizarNotificacoes(null);
 } else {
     // Atualizar total de produtos cadastrados
     const totalProdutos = document.getElementById("total-produtos");
@@ -1404,6 +1577,8 @@ if (erroProdutos) {
 
     // Exibir alertas de estoque (lista recolhível)
     mostrarAlertasEstoque(produtosEstoqueBaixo);
+    notificacoesPedidas++; // a lista do Painel é a mais nova: descarta uma busca do sino que ainda esteja a caminho
+    atualizarNotificacoes(produtosEstoqueBaixo);
 }
 // Consultar vendas registradas
 const { data: vendas, error: erroVendas } =
