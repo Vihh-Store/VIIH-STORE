@@ -1,6 +1,19 @@
 [
     {
         "data": "2026-12-27",
+        "tipo": "novidade",
+        "titulo": "Central de notificações do sistema",
+        "melhorias": [
+            "O sino agora mostra só as novidades, melhorias e correções do sistema e os comunicados da Versátil Sistemas",
+            "O número do sino conta só o que você ainda não leu, e há a opção \"Marcar todas como lidas\"",
+            "Alertas de estoque, últimas vendas e produtos mais vendidos continuam no Painel",
+            "Botão de suporte com o ícone oficial do WhatsApp, em verde",
+            "Produtos cadastrados agora abre e fecha, com contador e rolagem dentro da própria lista",
+            "Ao lado do sino aparece Administrador, e a saudação do Painel é Olá, Vi Store"
+        ]
+    },    {
+        "data": "2026-12-27",
+        "tipo": "novidade",
         "titulo": "Sino de notificações e menu do perfil",
         "melhorias": [
             "Sino no canto superior direito com os produtos esgotados ou com estoque baixo; toque em um deles para abrir o Estoque",
@@ -11,6 +24,7 @@
     },
     {
         "data": "2026-12-27",
+        "tipo": "melhoria",
         "titulo": "Painel com visual novo",
         "melhorias": [
             "Novas cores em vinho e rosa, letra mais moderna e ícones no menu, nos cartões e nas listas",
@@ -21,6 +35,7 @@
     },
     {
         "data": "2026-12-26",
+        "tipo": "melhoria",
         "titulo": "Painel com listas que abrem e fecham",
         "melhorias": [
             "Produtos Mais Vendidos e Últimas Vendas agora abrem e fecham como os Alertas de estoque",
@@ -30,6 +45,7 @@
     },
     {
         "data": "2026-12-24",
+        "tipo": "novidade",
         "titulo": "Tema escuro",
         "melhorias": [
             "Em Configurações > Aparência, escolha entre o tema claro e o escuro",
@@ -39,6 +55,7 @@
     },
     {
         "data": "2026-12-23",
+        "tipo": "melhoria",
         "titulo": "Painel mais organizado",
         "melhorias": [
             "Alertas de estoque em uma lista que abre e fecha, com contador",
@@ -49,6 +66,7 @@
     },
     {
         "data": "2026-12-23",
+        "tipo": "novidade",
         "titulo": "Vendas com várias peças e atualização automática",
         "melhorias": [
             "Uma venda pode ter várias peças, com busca por nome, código, cor ou tamanho",
@@ -62,6 +80,7 @@
     },
     {
         "data": "2026-12-17",
+        "tipo": "novidade",
         "titulo": "Editar e excluir vendas",
         "melhorias": [
             "Vendas podem ser editadas ou excluídas pelo histórico, com o estoque corrigido",
@@ -70,6 +89,7 @@
     },
     {
         "data": "2026-12-15",
+        "tipo": "novidade",
         "titulo": "Vendas por cor",
         "melhorias": [
             "A cor e o tamanho vendidos ficam registrados na venda",
@@ -78,6 +98,7 @@
     },
     {
         "data": "2026-12-13",
+        "tipo": "novidade",
         "titulo": "Aplicativo no celular e tamanhos por categoria",
         "melhorias": [
             "O sistema pode ser instalado como aplicativo no celular e no computador",

@@ -616,35 +616,39 @@ async function listarProdutos() {
 
     if (!lista) return;
 
-    lista.textContent = "Carregando produtos...";
+    // A lista atual continua na tela enquanto a nova não chega, para não perder a rolagem
+    const resumo = document.getElementById("lista-produtos-resumo");
+    if (resumo) resumo.textContent = "Carregando produtos...";
+
+    const mostrarFalha = texto =>
+        preencherRecolhivel("lista-produtos", { estado: "erro", contador: "!", resumo: texto });
 
     const { data: { user } } = await supabaseClient.auth.getUser();
 
+    if (!lista.isConnected) return;
     if (!user) {
-        lista.textContent = "Usuário não autenticado.";
+        mostrarFalha("Usuário não autenticado.");
         return;
     }
 
-    const { data, error } = await supabaseClient
+    // count: total real no banco, mesmo que a consulta devolva só uma parte
+    const { data, error, count } = await supabaseClient
         .from("produtos")
-        .select("*")
+        .select("*", { count: "exact" })
         .eq("user_id", user.id)
         .order("id", { ascending: false });
 
+    if (!lista.isConnected) return;
     if (error) {
         console.error(error);
-        lista.textContent = "Erro ao carregar produtos.";
+        mostrarFalha("Erro ao carregar produtos.");
         return;
     }
 
-    lista.innerHTML = "";
+    const total = count ?? data.length;
+    const rolagem = lista.scrollTop;
 
-    if (data.length === 0) {
-        lista.textContent = "Nenhum produto cadastrado ainda.";
-        return;
-    }
-
-   data.forEach(produto => {
+    const itens = data.map(produto => {
         const item = document.createElement("div");
         item.className = "item-lista";
 
@@ -676,8 +680,19 @@ btnExcluir.addEventListener("click", () => {
 
 item.appendChild(btnEditar);
 item.appendChild(btnExcluir);
-        lista.appendChild(item);
+        return item;
     });
+
+    preencherRecolhivel("lista-produtos", {
+        estado: total > 0 ? "cheio" : "vazio",
+        contador: total,
+        rotulo: textoQuantidade(total, "produto cadastrado", "produtos cadastrados"),
+        resumo: total === 0
+            ? "Nenhum produto cadastrado ainda."
+            : textoQuantidade(total, "produto cadastrado", "produtos cadastrados") + ", do mais novo para o mais antigo.",
+        itens
+    });
+    lista.scrollTop = rolagem;
 }
 // FUNÇÃO PARA EXCLUIR PRODUTOS
 
@@ -771,16 +786,39 @@ document.querySelector(".btn-sair").addEventListener("click", async () => {
 });
 
 // ==========================================
-// BARRA DO TOPO: sino de notificações e menu do perfil (painel.html, .barra-topo)
-// Notificações = produtos esgotados ou com estoque baixo (os mesmos dos Alertas de Estoque).
-// Só lê dados: nada é gravado no banco.
+// BARRA DO TOPO: central de notificações do sistema e menu do perfil (painel.html, .barra-topo)
+// O sino mostra só avisos do sistema:
+//   - novidades, melhorias e correções do histórico de versões (historico-versoes.json);
+//   - comunicados da Versátil Sistemas (comunicados.json; lista vazia enquanto não houver aviso).
+// Estoque, vendas e produtos mais vendidos ficam só no Painel.
+// O que já foi lido fica guardado neste aparelho, separado por conta. Nada é gravado no banco.
 // ==========================================
 const botaoNotificacoes = document.getElementById("botao-notificacoes");
 const painelNotificacoes = document.getElementById("painel-notificacoes");
 const listaNotificacoes = document.getElementById("lista-notificacoes");
 const contadorSino = document.getElementById("sino-contador");
+const botaoMarcarLidas = document.getElementById("marcar-notificacoes-lidas");
 const botaoPerfil = document.getElementById("botao-perfil");
 const menuPerfil = document.getElementById("menu-perfil");
+
+// "tipo" de cada entrada do histórico ou comunicado; sem tipo conhecido, vale "atualizacao"
+const TIPOS_NOTIFICACAO = {
+    novidade: { rotulo: "Nova funcionalidade", icone: "brilho" },
+    melhoria: { rotulo: "Melhoria", icone: "ok" },
+    correcao: { rotulo: "Correção", icone: "ferramenta" },
+    atualizacao: { rotulo: "Atualização do sistema", icone: "documento" },
+    manutencao: { rotulo: "Manutenção programada", icone: "engrenagem" },
+    aviso: { rotulo: "Comunicado da Versátil Sistemas", icone: "alerta" }
+};
+
+// Formato de comunicados.json (publicado pela Versátil Sistemas; [] quando não houver aviso):
+// [{ "id": "manutencao-2027-01-10", "tipo": "manutencao", "titulo": "Manutenção programada",
+//    "mensagem": "O sistema ficará fora do ar das 23h às 23h30.", "data": "2027-01-08", "ate": "2027-01-10" }]
+// "ate" é opcional: depois desse dia o comunicado deixa de aparecer.
+
+let notificacoesSistema = [];
+let notificacoesLidas = new Set();
+let contaDasNotificacoes = null;
 let notificacoesPedidas = 0;
 
 function abrirSuspenso(botao, painel, abrir) {
@@ -812,79 +850,192 @@ function avisoNotificacao(texto) {
     listaNotificacoes.appendChild(aviso);
 }
 
-// alertas = lista de classificarAlertasEstoque(); null = não foi possível consultar
-function atualizarNotificacoes(alertas) {
-    if (!botaoNotificacoes || !listaNotificacoes || !contadorSino) return;
-    listaNotificacoes.replaceChildren();
+// "2026-12-27" -> "27/12/2026"
+function dataDaNotificacao(texto) {
+    return /^\d{4}-\d{2}-\d{2}/.test(texto || "") ? texto.slice(0, 10).split("-").reverse().join("/") : "";
+}
 
-    const total = Array.isArray(alertas) ? alertas.length : 0;
+function notificacoesDasVersoes(historico) {
+    return (Array.isArray(historico) ? historico : [])
+        .filter(versao => versao && typeof versao.titulo === "string" && typeof versao.data === "string")
+        .map(versao => ({
+            id: "versao:" + versao.data + ":" + versao.titulo,
+            origem: "versao",
+            tipo: TIPOS_NOTIFICACAO[versao.tipo] ? versao.tipo : "atualizacao",
+            titulo: versao.titulo,
+            data: versao.data,
+            texto: Array.isArray(versao.melhorias) && typeof versao.melhorias[0] === "string" ? versao.melhorias[0] : ""
+        }));
+}
+
+function notificacoesDosComunicados(comunicados, agora = new Date()) {
+    return (Array.isArray(comunicados) ? comunicados : [])
+        .filter(aviso => aviso && typeof aviso.id === "string" && typeof aviso.titulo === "string")
+        .filter(aviso => {
+            if (typeof aviso.ate !== "string" || !aviso.ate) return true;
+            const fim = new Date(aviso.ate.length === 10 ? aviso.ate + "T23:59:59" : aviso.ate);
+            return Number.isNaN(fim.getTime()) || fim >= agora;
+        })
+        .map(aviso => ({
+            id: "comunicado:" + aviso.id,
+            origem: "comunicado",
+            tipo: TIPOS_NOTIFICACAO[aviso.tipo] ? aviso.tipo : "aviso",
+            titulo: aviso.titulo,
+            data: typeof aviso.data === "string" ? aviso.data : "",
+            texto: typeof aviso.mensagem === "string" ? aviso.mensagem : ""
+        }));
+}
+
+// Lidas guardadas por conta (a chave leva o id da conta: uma conta nunca vê o estado da outra)
+function chaveNotificacoesLidas(userId) {
+    return "viihNotificacoesLidas:" + userId;
+}
+
+function lerNotificacoesLidas(userId) {
+    try {
+        const salvo = JSON.parse(localStorage.getItem(chaveNotificacoesLidas(userId)));
+        return salvo && Array.isArray(salvo.lidas) ? new Set(salvo.lidas.filter(id => typeof id === "string")) : null;
+    } catch {
+        return null;
+    }
+}
+
+function gravarNotificacoesLidas() {
+    if (!contaDasNotificacoes) return;
+    // Guarda só o que ainda existe na lista, para não crescer sem fim
+    const atuais = notificacoesSistema.map(notificacao => notificacao.id).filter(id => notificacoesLidas.has(id));
+    try {
+        localStorage.setItem(chaveNotificacoesLidas(contaDasNotificacoes), JSON.stringify({ lidas: atuais }));
+    } catch {
+        // sem espaço ou modo privado: vale só enquanto a página estiver aberta
+    }
+}
+
+function notificacoesNaoLidas() {
+    return notificacoesSistema.filter(notificacao => !notificacoesLidas.has(notificacao.id));
+}
+
+function atualizarContadorSino() {
+    if (!botaoNotificacoes || !contadorSino) return;
+    const total = notificacoesNaoLidas().length;
     contadorSino.hidden = total === 0;
     contadorSino.textContent = total > 9 ? "9+" : String(total);
     botaoNotificacoes.setAttribute("aria-label", total === 0
-        ? "Notificações: nenhuma"
-        : "Notificações: " + textoQuantidade(total, "produto em alerta", "produtos em alerta"));
+        ? "Notificações: nenhuma nova"
+        : "Notificações: " + textoQuantidade(total, "não lida", "não lidas"));
+    if (botaoMarcarLidas) botaoMarcarLidas.hidden = total === 0;
+}
 
-    if (!alertas) {
+function marcarNotificacoesComoLidas(ids) {
+    ids.forEach(id => notificacoesLidas.add(id));
+    gravarNotificacoesLidas();
+    desenharNotificacoes();
+}
+
+function desenharNotificacoes(falhou = false) {
+    if (!listaNotificacoes) return;
+    atualizarContadorSino();
+    listaNotificacoes.replaceChildren();
+
+    if (falhou && notificacoesSistema.length === 0) {
         avisoNotificacao("Não foi possível carregar as notificações agora. Tente de novo em instantes.");
         return;
     }
-    if (total === 0) {
-        avisoNotificacao("Nenhuma notificação. Estoque em dia.");
+
+    const naoLidas = notificacoesNaoLidas();
+    if (naoLidas.length === 0) {
+        avisoNotificacao("Nenhuma notificação no momento");
         return;
     }
 
-    alertas.forEach(produto => {
+    // Todas as não lidas (a caixa tem rolagem): o número do sino é sempre igual ao da lista
+    naoLidas.forEach(notificacao => {
+        const tipo = TIPOS_NOTIFICACAO[notificacao.tipo];
         const item = document.createElement("li");
         const botao = document.createElement("button");
         botao.type = "button";
-        botao.className = "notificacao notificacao-" + produto.situacao;
+        botao.className = "notificacao notificacao-" + notificacao.tipo;
 
         const icone = document.createElement("span");
         icone.className = "notificacao-icone";
-        icone.appendChild(iconeSprite(produto.situacao === "esgotado" ? "alerta" : "pacote"));
+        icone.appendChild(iconeSprite(tipo.icone));
 
         const texto = document.createElement("span");
         texto.className = "notificacao-texto";
-        const nome = document.createElement("strong");
-        nome.textContent = produto.nome || "Produto sem nome";
-        const detalhe = document.createElement("span");
-        detalhe.textContent = [
-            produto.situacao === "esgotado"
-                ? "Esgotado"
-                : `Estoque baixo: ${produto.quantidade} (mínimo ${produto.minimo})`,
-            produto.cor || "",
-            produto.tamanho ? "Tam. " + produto.tamanho : ""
-        ].filter(Boolean).join(" · ");
-        texto.append(nome, detalhe);
+        const meta = document.createElement("span");
+        meta.className = "notificacao-meta";
+        meta.textContent = [tipo.rotulo, dataDaNotificacao(notificacao.data)].filter(Boolean).join(" · ");
+        const titulo = document.createElement("strong");
+        titulo.textContent = notificacao.titulo;
+        texto.append(meta, titulo);
+        if (notificacao.texto) {
+            const resumo = document.createElement("span");
+            resumo.className = "notificacao-resumo" + (notificacao.origem === "comunicado" ? " notificacao-resumo-completo" : "");
+            resumo.textContent = notificacao.texto;
+            texto.appendChild(resumo);
+        }
 
         botao.append(icone, texto);
         botao.addEventListener("click", () => {
-            fecharSuspensos();
-            document.querySelector('.menu a[data-pagina="estoque"]')?.click();
+            marcarNotificacoesComoLidas([notificacao.id]);
+            if (notificacao.origem === "versao") {
+                fecharSuspensos();
+                painelNotificacoes?.querySelector("[data-historico-versoes]")?.click();
+            } else {
+                botaoNotificacoes?.focus();
+            }
         });
         item.appendChild(botao);
         listaNotificacoes.appendChild(item);
     });
 }
 
-// Busca o estoque de agora (ao abrir o sino), para a lista não ficar velha depois de uma venda ou entrada
+// Arquivo do próprio site, sempre conferido no servidor (sem cópia velha)
+async function buscarArquivoDoSite(arquivo, opcional) {
+    const resposta = await fetch(arquivo, { cache: "no-cache" });
+    if (opcional && resposta.status === 404) return [];
+    if (!resposta.ok) throw new Error(arquivo + ": " + resposta.status);
+    return resposta.json();
+}
+
 async function carregarNotificacoes() {
     const pedido = ++notificacoesPedidas;
     const { data: { user } } = await supabaseClient.auth.getUser();
     if (!user || pedido !== notificacoesPedidas) return;
 
-    const { data, error } = await buscarTodosRegistros(
-        "produtos",
-        "id, nome, cor, tamanho, quantidade, estoque_minimo",
-        user.id
-    );
-    if (pedido !== notificacoesPedidas) return;
-    if (error) {
-        console.warn("Notificações: não foi possível consultar o estoque.", error);
-        atualizarNotificacoes(null);
+    let historico;
+    try {
+        historico = await buscarArquivoDoSite("historico-versoes.json", false);
+    } catch (erro) {
+        if (pedido !== notificacoesPedidas) return;
+        console.warn("Notificações: não foi possível ler o histórico de versões.", erro);
+        desenharNotificacoes(true);
         return;
     }
-    atualizarNotificacoes(classificarAlertasEstoque(data || []));
+    if (pedido !== notificacoesPedidas) return;
+    // Comunicados são opcionais: sem o arquivo ou sem internet, o sino segue só com as versões
+    const comunicados = await buscarArquivoDoSite("comunicados.json", true).catch(() => []);
+    if (pedido !== notificacoesPedidas) return;
+
+    const versoes = notificacoesDasVersoes(historico);
+    // Um id repetido no arquivo conta uma vez só
+    notificacoesSistema = [...new Map(
+        [...notificacoesDosComunicados(comunicados), ...versoes].map(notificacao => [notificacao.id, notificacao])
+    ).values()];
+
+    if (contaDasNotificacoes !== user.id) {
+        contaDasNotificacoes = user.id;
+        const salvas = lerNotificacoesLidas(user.id);
+        if (salvas) {
+            notificacoesLidas = salvas;
+        } else {
+            // Primeira vez neste aparelho: só a versão mais recente chega como nova;
+            // as anteriores a pessoa já viu no sistema.
+            notificacoesLidas = new Set(versoes.slice(1).map(versao => versao.id));
+            gravarNotificacoesLidas();
+        }
+    }
+    desenharNotificacoes();
 }
 
 botaoNotificacoes?.addEventListener("click", () => {
@@ -893,6 +1044,14 @@ botaoNotificacoes?.addEventListener("click", () => {
     abrirSuspenso(botaoNotificacoes, painelNotificacoes, abrir);
     if (abrir) carregarNotificacoes();
 });
+
+botaoMarcarLidas?.addEventListener("click", () => {
+    marcarNotificacoesComoLidas(notificacoesNaoLidas().map(notificacao => notificacao.id));
+    botaoNotificacoes?.focus();
+});
+
+// "Ver histórico de versões" abre a janela de atualizacao.js; aqui só fecha a caixa do sino
+painelNotificacoes?.querySelector(".notificacoes-historico")?.addEventListener("click", () => fecharSuspensos());
 
 botaoPerfil?.addEventListener("click", () => {
     const abrir = menuPerfil.hidden;
@@ -911,9 +1070,11 @@ menuPerfil?.querySelector(".perfil-sair")?.addEventListener("click", () => {
     document.querySelector(".btn-sair").click();
 });
 
-// Clique fora ou tecla Esc fecham o que estiver aberto
+// Clique fora ou tecla Esc fecham o que estiver aberto.
+// composedPath: um item que some da lista ao ser tocado (ex.: aviso lido) ainda conta como clique dentro
 document.addEventListener("click", evento => {
-    if (!evento.target.closest(".notificacoes, .perfil")) fecharSuspensos();
+    const dentro = evento.composedPath().some(elemento => elemento instanceof Element && elemento.matches(".notificacoes, .perfil"));
+    if (!dentro) fecharSuspensos();
 });
 
 document.addEventListener("keydown", evento => {
@@ -926,17 +1087,84 @@ document.addEventListener("keydown", evento => {
     }
 });
 
-// Nome e e-mail da conta no menu do perfil (o nome vem do cadastro da conta ou do perfil)
+carregarNotificacoes();
+
+// ==========================================
+// PERFIL DA CONTA: cargo ao lado do sino e nome no menu do perfil
+// Vem da tabela perfis_usuario (só leitura; cada conta só enxerga a própria linha, pela RLS).
+// Só muda o que aparece na tela: quem libera ou nega acesso continua sendo o banco.
+// ==========================================
+const CARGOS_POR_PERFIL = {
+    gestora: "Administrador",
+    admin_tecnico: "Administrador",
+    teste: "Conta de teste"
+    // Acessos de funcionários (futuro): incluir aqui o perfil novo, ex.: funcionaria: "Funcionária".
+    // O perfil novo também precisa ser aceito no banco (migração própria, com autorização).
+};
+
+// Nome dentro do menu do perfil. A conta da loja (gestora) aparece como Vi Store;
+// as outras contas continuam com o nome do próprio cadastro.
+const NOME_POR_PERFIL = {
+    gestora: "Vi Store"
+};
+
+let perfilDaContaPedido = null;
+
+// Perfil da conta autenticada (uma consulta por página aberta; em caso de erro, tenta de novo depois)
+function perfilAutenticado() {
+    if (!perfilDaContaPedido) {
+        perfilDaContaPedido = (async () => {
+            try {
+                const { data: { user } } = await supabaseClient.auth.getUser();
+                if (!user) return null;
+                const { data, error } = await supabaseClient
+                    .from("perfis_usuario")
+                    .select("perfil, nome_exibicao")
+                    .eq("user_id", user.id)
+                    .limit(1);
+                if (error || !Array.isArray(data)) {
+                    perfilDaContaPedido = null;
+                    return null;
+                }
+                return data[0] || null;
+            } catch {
+                perfilDaContaPedido = null;
+                return null;
+            }
+        })();
+    }
+    return perfilDaContaPedido;
+}
+
+function cargoDoPerfil(perfil) {
+    return CARGOS_POR_PERFIL[perfil?.perfil] || "";
+}
+
+// Nome da conta: o do perfil da loja; senão o do cadastro da conta; senão o nome de exibição
+async function nomeDaConta(user) {
+    const perfil = await perfilAutenticado();
+    return NOME_POR_PERFIL[perfil?.perfil] || primeiroNomeDaConta(user, perfil);
+}
+
+// Cargo ao lado do sino; nome, cargo e e-mail dentro do menu do perfil
 async function preencherPerfil() {
     const { data: { user } } = await supabaseClient.auth.getUser();
     if (!user) return;
-    const nome = await nomeParaSaudacao(user);
-    const nomeTopo = document.getElementById("perfil-nome");
+    const perfil = await perfilAutenticado();
+    const nome = await nomeDaConta(user);
+    const cargo = cargoDoPerfil(perfil);
+    const cargoTopo = document.getElementById("perfil-nome");
     const nomeMenu = document.getElementById("perfil-nome-menu");
+    const cargoMenu = document.getElementById("perfil-cargo-menu");
     const email = document.getElementById("perfil-email");
-    if (nomeTopo) nomeTopo.textContent = nome || "Minha conta";
+    if (cargoTopo) cargoTopo.textContent = cargo || "Minha conta";
     if (nomeMenu) nomeMenu.textContent = nome || "Minha conta";
+    if (cargoMenu) {
+        cargoMenu.textContent = cargo;
+        cargoMenu.hidden = !cargo;
+    }
     if (email) email.textContent = user.email || "";
+    botaoPerfil?.setAttribute("aria-label", "Menu do perfil: " + (cargo || "Minha conta"));
 }
 preencherPerfil();
 
@@ -987,8 +1215,9 @@ async function buscarVendasAtivas(usuarioId) {
     return { data: data && data.filter(venda => venda.status !== "cancelada"), error };
 }
 // ==========================================
-// PAINÉIS RECOLHÍVEIS DO PAINEL PRINCIPAL
-// Produtos Mais Vendidos, Últimas Vendas e Alertas de estoque seguem o mesmo modelo (painel.html):
+// PAINÉIS RECOLHÍVEIS
+// Produtos Mais Vendidos, Últimas Vendas e Alertas de estoque (painel.html) e
+// Produtos cadastrados (aba Produtos) seguem o mesmo modelo:
 // bloco-<id>, botão <id>-botao, painel <id>-painel, contador <id>-contador, resumo <id>-resumo e lista <id>.
 // ==========================================
 
@@ -1219,8 +1448,8 @@ function mostrarUltimasVendas(vendas) {
 
 // Carregar indicadores do painel
 // ==========================================
-// BOAS-VINDAS: "Olá, Nome!" com o primeiro nome da conta e a data de hoje
-// Só lê dados (nada é gravado). Sem nome cadastrado, mostra só "Olá!".
+// BOAS-VINDAS: a saudação "Olá, Vi Store" é fixa e fica em painel.html.
+// Nada aqui escreve nela: o carregamento do perfil não pode trocar o texto.
 // ==========================================
 const DIAS_CURTOS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const MESES_CURTOS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
@@ -1231,44 +1460,14 @@ function dataCurtaDeHoje(agora = new Date()) {
 }
 
 // Primeiro nome guardado no cadastro da conta; se não houver, o nome de exibição do perfil (quando existir)
-async function nomeParaSaudacao(user) {
+function primeiroNomeDaConta(user, perfil) {
     const dados = user?.user_metadata || {};
-    let nome = [dados.nome, dados.full_name, dados.name]
+    const nome = [dados.nome, dados.full_name, dados.name, perfil?.nome_exibicao]
         .find(valor => typeof valor === "string" && valor.trim()) || "";
-
-    if (!nome) {
-        try {
-            const { data, error } = await supabaseClient
-                .from("perfis_usuario")
-                .select("nome_exibicao")
-                .eq("user_id", user.id)
-                .limit(1);
-            if (!error && Array.isArray(data) && typeof data[0]?.nome_exibicao === "string") {
-                nome = data[0].nome_exibicao;
-            }
-        } catch {
-            // sem perfil: segue só com a saudação
-        }
-    }
-
     return nome.trim().split(/\s+/)[0] || "";
 }
 
-let saudacaoPedida = 0;
-
-// Escreve "Olá, Nome!" com o nome em destaque (textContent: nada de HTML vindo do banco)
-function escreverSaudacao(titulo, nome) {
-    if (!nome) {
-        titulo.textContent = "Olá!";
-        return;
-    }
-    const destaque = document.createElement("span");
-    destaque.className = "saudacao-nome";
-    destaque.textContent = nome;
-    titulo.replaceChildren("Olá, ", destaque, "!");
-}
-
-async function mostrarSaudacao(user) {
+function mostrarDataDeHoje() {
     const dataHoje = document.getElementById("data-hoje");
     if (dataHoje) {
         const agora = new Date();
@@ -1278,20 +1477,6 @@ async function mostrarSaudacao(user) {
         });
         dataHoje.title = completa.charAt(0).toUpperCase() + completa.slice(1);
     }
-
-    const titulo = document.getElementById("saudacao");
-    if (!titulo) return;
-
-    if (!user) {
-        escreverSaudacao(titulo, "");
-        return;
-    }
-
-    const pedido = ++saudacaoPedida;
-    const nome = await nomeParaSaudacao(user);
-    // Só escreve se ainda for o pedido mais recente e o Painel continuar na tela
-    if (pedido !== saudacaoPedida || !titulo.isConnected) return;
-    escreverSaudacao(titulo, nome);
 }
 
 // ==========================================
@@ -1532,7 +1717,7 @@ async function carregarIndicadoresPainel() {
 
     if (!painelAtual) return;
 
-    mostrarSaudacao(null);
+    mostrarDataDeHoje();
 
     const { data: { user }, error } =
         await supabaseClient.auth.getUser();
@@ -1541,7 +1726,6 @@ async function carregarIndicadoresPainel() {
         console.error("Usuário não autenticado.");
         return;
     }
-    mostrarSaudacao(user);
     prepararRecolhiveis();
     // Consultar produtos cadastrados
 const { data: produtos, error: erroProdutos } =
@@ -1555,8 +1739,6 @@ if (erroProdutos) {
     // Sem os produtos, só os alertas ficam sem dados; vendas, ranking e gráfico continuam
     console.error("Erro ao carregar produtos:", erroProdutos);
     mostrarAlertasEstoque(null);
-    notificacoesPedidas++;
-    atualizarNotificacoes(null);
 } else {
     // Atualizar total de produtos cadastrados
     const totalProdutos = document.getElementById("total-produtos");
@@ -1577,8 +1759,6 @@ if (erroProdutos) {
 
     // Exibir alertas de estoque (lista recolhível)
     mostrarAlertasEstoque(produtosEstoqueBaixo);
-    notificacoesPedidas++; // a lista do Painel é a mais nova: descarta uma busca do sino que ainda esteja a caminho
-    atualizarNotificacoes(produtosEstoqueBaixo);
 }
 // Consultar vendas registradas
 const { data: vendas, error: erroVendas } =
@@ -1791,13 +1971,29 @@ produtoEmEdicao = null;
             </form>
         </section>
 
-        <section class="bloco">
-            <h3>Produtos cadastrados</h3>
-            <div id="lista-produtos">
-                Carregando produtos...
+        <!-- Mesmo modelo dos painéis recolhíveis do Painel; começa fechado -->
+        <div class="coluna-recolhiveis">
+        <section class="bloco recolhivel" id="bloco-lista-produtos" data-estado="carregando">
+            <h3 class="recolhivel-titulo">
+                <button type="button" class="recolhivel-botao" id="lista-produtos-botao"
+                        aria-expanded="false" aria-controls="lista-produtos-painel">
+                    <span class="recolhivel-icone" aria-hidden="true"><svg class="icone"><use href="#i-etiqueta"/></svg></span>
+                    <span class="recolhivel-nome">Produtos cadastrados</span>
+                    <span class="recolhivel-contador" id="lista-produtos-contador">…</span>
+                    <span class="recolhivel-seta" aria-hidden="true"><svg class="icone"><use href="#i-seta"/></svg></span>
+                </button>
+            </h3>
+
+            <div class="recolhivel-painel" id="lista-produtos-painel" inert>
+                <div class="recolhivel-conteudo">
+                    <p class="recolhivel-resumo" id="lista-produtos-resumo">Carregando produtos...</p>
+                    <div class="recolhivel-lista" id="lista-produtos"></div>
+                </div>
             </div>
         </section>
+        </div>
     `;
+    prepararRecolhiveis();
 
   const formulario = document.getElementById("form-produto");
   const campoCategoria = formulario.querySelector("#categoria");

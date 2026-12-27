@@ -2073,6 +2073,13 @@ body.tema-natal .menu a.ativo {
     color: var(--rosa-forte);
 }
 
+.saudacao-aceno {
+    display: inline-block;
+    font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+    font-weight: 400;
+    letter-spacing: 0;
+}
+
 .topo.banner-boas-vindas .banner-texto p {
     margin-top: 6px;
     font-size: 16px;
@@ -2568,6 +2575,15 @@ html:not([data-tema="escuro"]) body.tema-natal .topo.banner-boas-vindas h2::afte
     }
 }
 
+/* PRODUTOS CADASTRADOS (aba Produtos): mesmo painel recolhível, com lista mais alta e rolagem interna */
+#lista-produtos.recolhivel-lista {
+    width: auto; max-height: min(520px, 60vh);
+}
+
+#lista-produtos .item-lista {
+    flex-shrink: 0;
+}
+
 /* RODAPÉ COM A VERSÃO: cinza um pouco mais escuro para leitura confortável */
 .coluna-conteudo > .rodape-sistema {
     color: #5C6370;
@@ -2784,11 +2800,24 @@ html[data-tema="escuro"] .sino-contador {
     border-radius: 10px;
 }
 
-.notificacao-esgotado .notificacao-icone { background: #FDE3E1; color: #B42318; }
-.notificacao-baixo .notificacao-icone { background: #FDEFC8; color: #7A4A05; }
+/* Central de notificações do sistema: cor do ícone conforme o tipo do aviso */
+.notificacao {
+    align-items: flex-start;
+}
 
-html[data-tema="escuro"] .notificacao-esgotado .notificacao-icone { background: #3B1E1C; color: #FDA29B; }
-html[data-tema="escuro"] .notificacao-baixo .notificacao-icone { background: #3A2F12; color: #FCD34D; }
+.notificacao-novidade .notificacao-icone,
+.notificacao-atualizacao .notificacao-icone { background: var(--rosa-icone-fundo); color: var(--rosa-forte); }
+.notificacao-melhoria .notificacao-icone { background: #E3F4EA; color: #1E6B3A; }
+.notificacao-correcao .notificacao-icone { background: #E4ECFB; color: #1D4E9E; }
+.notificacao-manutencao .notificacao-icone,
+.notificacao-aviso .notificacao-icone { background: #FDEFC8; color: #7A4A05; }
+
+html[data-tema="escuro"] .notificacao-novidade .notificacao-icone,
+html[data-tema="escuro"] .notificacao-atualizacao .notificacao-icone { background: #3A1626; color: #F5A3C0; }
+html[data-tema="escuro"] .notificacao-melhoria .notificacao-icone { background: #17311F; color: #86EFAC; }
+html[data-tema="escuro"] .notificacao-correcao .notificacao-icone { background: #172640; color: #93C5FD; }
+html[data-tema="escuro"] .notificacao-manutencao .notificacao-icone,
+html[data-tema="escuro"] .notificacao-aviso .notificacao-icone { background: #3A2F12; color: #FCD34D; }
 
 .notificacao-texto {
     min-width: 0;
@@ -2805,6 +2834,70 @@ html[data-tema="escuro"] .notificacao-baixo .notificacao-icone { background: #3A
 .notificacao-texto span {
     font-size: 12px;
     color: var(--texto-suave);
+}
+
+.notificacao-texto .notificacao-meta {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--rosa-forte);
+}
+
+/* Resumo da versão em até 2 linhas; comunicado aparece inteiro */
+.notificacao-resumo {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.notificacao-resumo.notificacao-resumo-completo {
+    display: block;
+}
+
+.notificacoes-cabecalho {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.notificacoes-marcar,
+.notificacoes-historico {
+    min-height: 32px;
+    padding: 6px 10px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--rosa-forte);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    outline: none;
+}
+
+.notificacoes-marcar[hidden] {
+    display: none;
+}
+
+.notificacoes-historico {
+    width: 100%;
+    margin-top: 6px;
+    padding-top: 10px;
+    border-top: 1px solid var(--borda-suave);
+    border-radius: 0 0 10px 10px;
+}
+
+.notificacoes-marcar:hover,
+.notificacoes-marcar:focus-visible,
+.notificacoes-historico:hover,
+.notificacoes-historico:focus-visible {
+    background: var(--rose-fundo);
+}
+
+.notificacoes-marcar:focus-visible,
+.notificacoes-historico:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--rosa-forte);
 }
 
 .perfil-cabecalho {
@@ -2834,6 +2927,11 @@ html[data-tema="escuro"] .notificacao-baixo .notificacao-icone { background: #3A
     white-space: nowrap;
     font-size: 12px;
     color: var(--texto-suave);
+}
+
+.perfil-dados .perfil-cargo {
+    font-weight: 700;
+    color: var(--rosa-forte);
 }
 
 .perfil-opcao {
@@ -2867,7 +2965,7 @@ html[data-tema="escuro"] .notificacao-baixo .notificacao-icone { background: #3A
 
 @media (max-width: 380px) {
     .perfil-nome {
-        max-width: 90px;
+        max-width: 120px;
     }
 }
 
