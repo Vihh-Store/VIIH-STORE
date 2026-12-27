@@ -9,10 +9,16 @@
     <link rel="stylesheet" href="css/painel.css">
     <!-- Tema natalino: só aparece quando ligado em painel.js (TEMA_NATALINO) -->
     <link rel="stylesheet" href="css/tema-natal.css">
+    <!-- Tema escuro: escolhido em Configurações e guardado neste aparelho. Vem antes de tudo para a tela não piscar em branco -->
+    <script>
+        try {
+            if (localStorage.getItem("viihTema") === "escuro") document.documentElement.dataset.tema = "escuro";
+        } catch (erro) { /* sem acesso ao armazenamento: fica no tema claro */ }
+    </script>
 
     <!-- PWA: instalar como aplicativo no celular/computador -->
     <link rel="manifest" href="manifest.webmanifest">
-    <meta name="theme-color" content="#164E52">
+    <meta name="theme-color" content="#3E1324">
     <link rel="icon" type="image/png" sizes="192x192" href="icones/icone-192.png">
     <link rel="apple-touch-icon" sizes="180x180" href="icones/vstory-180.png">
     <meta name="mobile-web-app-capable" content="yes">
@@ -25,46 +31,68 @@
 
 <body>
 
+    <!-- ÍCONES (Lucide, licença ISC — https://lucide.dev). Usados com <svg class="icone"><use href="#i-..."/></svg> -->
+    <svg class="sprite-icones" aria-hidden="true" focusable="false">
+        <symbol id="i-casa" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+        <symbol id="i-pacote" viewBox="0 0 24 24"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7"/><path d="m7.5 4.27 9 5.15"/></symbol>
+        <symbol id="i-carrinho" viewBox="0 0 24 24"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></symbol>
+        <symbol id="i-pessoas" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+        <symbol id="i-relatorio" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
+        <symbol id="i-engrenagem" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+        <symbol id="i-whatsapp" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
+        <symbol id="i-sair" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></symbol>
+        <symbol id="i-calendario" viewBox="0 0 24 24"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></symbol>
+        <symbol id="i-alerta" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+        <symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+        <symbol id="i-sacola" viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></symbol>
+        <symbol id="i-ferramenta" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol>
+        <symbol id="i-seta" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+        <symbol id="i-coroa" viewBox="0 0 24 24"><path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"/><path d="M5 21h14"/></symbol>
+        <symbol id="i-etiqueta" viewBox="0 0 24 24"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5"/></symbol>
+        <symbol id="i-camadas" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></symbol>
+        <symbol id="i-documento" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+        <symbol id="i-barras" viewBox="0 0 24 24"><rect x="3" y="12" width="5" height="9" rx="1.5" fill="currentColor" stroke="none"/><rect x="9.5" y="7" width="5" height="14" rx="1.5" fill="currentColor" stroke="none"/><rect x="16" y="3" width="5" height="18" rx="1.5" fill="currentColor" stroke="none"/></symbol>
+    </svg>
+
     <div class="dashboard">
 
         <!-- MENU LATERAL -->
         <aside class="sidebar">
 
             <div class="logo">
+                <svg class="icone logo-icone" aria-hidden="true"><use href="#i-sacola"/></svg>
                 <h1>VIIH-STORE</h1>
                 <p>Moda Feminina</p>
-                <small>Sistema de Gestão</small>
+                <svg class="logo-traco" viewBox="0 0 160 14" aria-hidden="true" focusable="false"><path d="M6 10C52 2 112 1 154 7"/></svg>
             </div>
 
             <nav class="menu">
-    <a href="#" class="ativo" data-pagina="painel">🏠 Painel</a>
-    <a href="#" data-pagina="produtos">📦 Produtos</a>
-    <a href="#" data-pagina="estoque">🏬 Estoque</a>
-    <a href="#" data-pagina="vendas">🛒 Vendas</a>
-    <a href="#" data-pagina="clientes">👥 Clientes</a>
-    <a href="#" data-pagina="financeiro">💰 Financeiro</a>
-    <a href="#" data-pagina="relatorios">📊 Relatórios</a>
-    <a href="#" data-pagina="configuracoes">⚙️ Configurações</a>
-</nav>
+                <a href="#" class="ativo" data-pagina="painel"><svg class="icone" aria-hidden="true"><use href="#i-casa"/></svg><span>Painel</span></a>
+                <a href="#" data-pagina="produtos"><svg class="icone" aria-hidden="true"><use href="#i-etiqueta"/></svg><span>Produtos</span></a>
+                <a href="#" data-pagina="estoque"><svg class="icone" aria-hidden="true"><use href="#i-camadas"/></svg><span>Estoque</span></a>
+                <a href="#" data-pagina="vendas"><svg class="icone" aria-hidden="true"><use href="#i-carrinho"/></svg><span>Vendas</span></a>
+                <a href="#" data-pagina="clientes"><svg class="icone" aria-hidden="true"><use href="#i-pessoas"/></svg><span>Clientes</span></a>
+                <a href="#" data-pagina="financeiro"><svg class="icone" aria-hidden="true"><use href="#i-relatorio"/></svg><span>Financeiro</span></a>
+                <a href="#" data-pagina="relatorios"><svg class="icone" aria-hidden="true"><use href="#i-documento"/></svg><span>Relatórios</span></a>
+                <a href="#" data-pagina="configuracoes"><svg class="icone" aria-hidden="true"><use href="#i-engrenagem"/></svg><span>Configurações</span></a>
+            </nav>
 
             <!-- Logo abaixo de Configurações: suporte, sair, assinatura e versão (a versão vem do pwa.js) -->
             <div class="menu-rodape">
                 <!-- Suporte via WhatsApp: número configurado em painel.js (WHATSAPP_SUPORTE) -->
                 <a class="btn-whatsapp" id="whatsapp-suporte" href="#" target="_blank" rel="noopener" hidden>
-                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
-                         fill="none" stroke="currentColor" stroke-width="2"
-                         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>
-                    </svg>
+                    <svg class="icone" aria-hidden="true"><use href="#i-whatsapp"/></svg>
                     Suporte via WhatsApp
                 </a>
 
-                <button class="btn-sair">↪️ Sair</button>
+                <button class="btn-sair"><svg class="icone" aria-hidden="true"><use href="#i-sair"/></svg> Sair</button>
 
-                <p class="assinatura-dev">
-                    Desenvolvido por <strong>Versátil Sistemas</strong><br>
-                    Desenvolvedor: Eder S.
-                </p>
+                <div class="assinatura-bloco">
+                    <span class="marca-vs" aria-hidden="true">VS</span>
+                    <p class="assinatura-dev">
+                        Desenvolvido por <strong>Versátil Sistemas</strong>
+                    </p>
+                </div>
             </div>
 
         </aside>
@@ -73,81 +101,149 @@
         <div class="coluna-conteudo">
         <main class="conteudo" id="conteudo-principal">
 
-            <header class="topo">
-                <div>
-                    <h2>Bem-vinda ao VIIH-STORE!</h2>
-                    <p>Gerencie sua loja em um só lugar.</p>
+            <!-- BOAS-VINDAS: saudação com o nome da conta e a data de hoje (painel.js, mostrarSaudacao) -->
+            <header class="topo banner-boas-vindas">
+                <div class="banner-texto">
+                    <h2 id="saudacao">Olá!</h2>
+                    <p>Bem-vinda ao painel da sua loja.</p>
+                </div>
+
+                <div class="banner-lateral">
+                    <!-- Ilustração: arara com roupas penduradas (desenho, não é foto) -->
+                    <div class="banner-arte" aria-hidden="true">
+                        <svg viewBox="0 0 340 170" class="banner-ilustracao" focusable="false">
+                            <path class="arara" d="M24 22h292M40 22V168M300 22V168"/>
+                            <g class="roupa roupa-1"><path class="cabide" d="M76 22v8l-16 10h32l-16-10"/><path d="M62 40l-14 8-8 30 10 3 6-18v95h40V63l6 18 10-3-8-30-14-8c-3 7-9 10-14 10s-11-3-14-10z"/></g>
+                            <g class="roupa roupa-2"><path class="cabide" d="M128 22v8l-16 10h32l-16-10"/><path d="M114 40c-4 10-6 20-6 32l-12 88h64l-12-88c0-12-2-22-6-32-4 6-9 8-14 8s-10-2-14-8z"/></g>
+                            <g class="roupa roupa-3"><path class="cabide" d="M180 22v8l-16 10h32l-16-10"/><path d="M166 40l-14 8-8 30 10 3 6-18v80h40V63l6 18 10-3-8-30-14-8c-3 7-9 10-14 10s-11-3-14-10z"/></g>
+                            <g class="roupa roupa-4"><path class="cabide" d="M232 22v8l-16 10h32l-16-10"/><path d="M218 40c-4 10-6 20-6 32l-14 92h68l-14-92c0-12-2-22-6-32-4 6-9 8-14 8s-10-2-14-8z"/></g>
+                            <g class="roupa roupa-5"><path class="cabide" d="M280 22v8l-16 10h32l-16-10"/><path d="M266 40l-12 8-6 26 9 3 5-15v68h36V62l5 15 9-3-6-26-12-8c-3 6-8 9-14 9s-11-3-14-9z"/></g>
+                        </svg>
+                    </div>
+                    <p class="banner-data">
+                        <svg class="icone" aria-hidden="true"><use href="#i-calendario"/></svg>
+                        <span id="data-hoje"></span>
+                    </p>
                 </div>
             </header>
 
             <!-- INDICADORES -->
             <section class="indicadores">
 
-                <div class="card">
-                    <h3>Vendas Hoje</h3>
-                    <strong id="vendas-hoje">R$ 0,00</strong>
+                <div class="card card-hoje">
+                    <span class="card-icone" aria-hidden="true"><svg class="icone"><use href="#i-carrinho"/></svg></span>
+                    <div class="card-texto">
+                        <h3>Vendas Hoje</h3>
+                        <strong id="vendas-hoje">R$ 0,00</strong>
+                    </div>
                 </div>
 
-              <div class="card">
-    <h3>Vendas no Mês</h3>
-    <strong id="vendas-mes">R$ 0,00</strong>
-</div>
+                <div class="card card-mes">
+                    <span class="card-icone" aria-hidden="true"><svg class="icone"><use href="#i-calendario"/></svg></span>
+                    <div class="card-texto">
+                        <h3>Vendas no Mês</h3>
+                        <strong id="vendas-mes">R$ 0,00</strong>
+                    </div>
+                </div>
 
-                <div class="card">
-    <h3>Produtos Cadastrados</h3>
-    <strong id="total-produtos">0</strong>
-</div>
+                <div class="card card-produtos">
+                    <span class="card-icone" aria-hidden="true"><svg class="icone"><use href="#i-sacola"/></svg></span>
+                    <div class="card-texto">
+                        <h3>Produtos Cadastrados</h3>
+                        <strong id="total-produtos">0</strong>
+                    </div>
+                </div>
 
-              <div class="card">
-    <h3>Estoque Baixo</h3>
-    <strong id="estoque-baixo">0 itens</strong>
-</div>
+                <div class="card card-estoque">
+                    <span class="card-icone" aria-hidden="true"><svg class="icone"><use href="#i-pacote"/></svg></span>
+                    <div class="card-texto">
+                        <h3>Estoque Baixo</h3>
+                        <strong id="estoque-baixo">0 itens</strong>
+                    </div>
+                </div>
 
             </section>
 
-            <!-- ÁREA DE INFORMAÇÕES -->
+            <!-- GRÁFICO À ESQUERDA E PAINÉIS RECOLHÍVEIS À DIREITA (um embaixo do outro em telas até 1000 px) -->
             <section class="area-informacoes">
 
-                <div class="bloco">
-    <h3>📈 Vendas nos Últimos 7 Dias</h3>
+<section class="bloco grafico-compacto">
+    <h3 class="titulo-com-icone">
+        <span class="titulo-icone" aria-hidden="true"><svg class="icone"><use href="#i-barras"/></svg></span>
+        <span class="titulo-texto">Vendas nos <span class="titulo-destaque">Últimos 7 Dias</span></span>
+    </h3>
+    <!-- Linha suave com as vendas de cada dia, montada em painel.js (desenharGraficoVendas) -->
     <div class="grafico" id="grafico-vendas">
-        Gráfico de vendas
+        Carregando...
     </div>
-</div>
-
-               <div class="bloco">
-    <h3>🏆 Produtos Mais Vendidos</h3>
-    <p id="ranking-produtos">Nenhuma venda registrada.</p>
-</div>
-
-            </section>
-
-           <!-- ÚLTIMAS VENDAS -->
-<section class="bloco">
-    <h3>🛍️ Últimas Vendas</h3>
-
-    <p id="ultimas-vendas">Nenhuma venda registrada até o momento.</p>
 </section>
 
-            <!-- ALERTAS DE ESTOQUE: lista recolhível, montada em painel.js (mostrarAlertasEstoque) -->
-<section class="bloco alertas-estoque" id="bloco-alertas-estoque" data-estado="carregando">
-    <h3 class="alertas-estoque-titulo">
-        <button type="button" class="alertas-estoque-botao" id="alertas-estoque-botao"
-                aria-expanded="false" aria-controls="alertas-estoque-painel">
-            <span class="alertas-estoque-icone" aria-hidden="true">⚠️</span>
-            <span class="alertas-estoque-nome">Alertas de estoque</span>
-            <span class="alertas-estoque-contador" id="alertas-estoque-contador">…</span>
-            <span class="alertas-estoque-seta" aria-hidden="true"></span>
+            <!-- PAINÉIS RECOLHÍVEIS: mesmo modelo nos três (botão com ícone, título, contador e seta).
+                 Começam fechados; o conteúdo é montado em painel.js (preencherRecolhivel). -->
+            <div class="coluna-recolhiveis">
+
+            <!-- PRODUTOS MAIS VENDIDOS -->
+<section class="bloco recolhivel" id="bloco-ranking-produtos" data-estado="carregando">
+    <h3 class="recolhivel-titulo">
+        <button type="button" class="recolhivel-botao" id="ranking-produtos-botao"
+                aria-expanded="false" aria-controls="ranking-produtos-painel">
+            <span class="recolhivel-icone" aria-hidden="true"><svg class="icone"><use href="#i-coroa"/></svg></span>
+            <span class="recolhivel-nome">Produtos Mais Vendidos</span>
+            <span class="recolhivel-contador" id="ranking-produtos-contador">…</span>
+            <span class="recolhivel-seta" aria-hidden="true"><svg class="icone"><use href="#i-seta"/></svg></span>
         </button>
     </h3>
 
-    <div class="alertas-estoque-painel" id="alertas-estoque-painel" inert>
-        <div class="alertas-estoque-conteudo">
-            <p class="alertas-estoque-resumo" id="alertas-estoque-resumo">Carregando...</p>
-            <ul class="alertas-estoque-lista" id="alertas-estoque"></ul>
+    <div class="recolhivel-painel" id="ranking-produtos-painel" inert>
+        <div class="recolhivel-conteudo">
+            <p class="recolhivel-resumo" id="ranking-produtos-resumo">Carregando...</p>
+            <ol class="recolhivel-lista" id="ranking-produtos"></ol>
         </div>
     </div>
 </section>
+
+            <!-- ÚLTIMAS VENDAS -->
+<section class="bloco recolhivel" id="bloco-ultimas-vendas" data-estado="carregando">
+    <h3 class="recolhivel-titulo">
+        <button type="button" class="recolhivel-botao" id="ultimas-vendas-botao"
+                aria-expanded="false" aria-controls="ultimas-vendas-painel">
+            <span class="recolhivel-icone" aria-hidden="true"><svg class="icone"><use href="#i-carrinho"/></svg></span>
+            <span class="recolhivel-nome">Últimas Vendas</span>
+            <span class="recolhivel-contador" id="ultimas-vendas-contador">…</span>
+            <span class="recolhivel-seta" aria-hidden="true"><svg class="icone"><use href="#i-seta"/></svg></span>
+        </button>
+    </h3>
+
+    <div class="recolhivel-painel" id="ultimas-vendas-painel" inert>
+        <div class="recolhivel-conteudo">
+            <p class="recolhivel-resumo" id="ultimas-vendas-resumo">Carregando...</p>
+            <ul class="recolhivel-lista" id="ultimas-vendas"></ul>
+        </div>
+    </div>
+</section>
+
+            <!-- ALERTAS DE ESTOQUE: vermelho = esgotado, amarelo = estoque baixo, verde = tudo em dia -->
+<section class="bloco recolhivel alertas-estoque" id="bloco-alertas-estoque" data-estado="carregando">
+    <h3 class="recolhivel-titulo">
+        <button type="button" class="recolhivel-botao" id="alertas-estoque-botao"
+                aria-expanded="false" aria-controls="alertas-estoque-painel">
+            <span class="recolhivel-icone" aria-hidden="true" data-icone="alerta"><svg class="icone"><use href="#i-alerta"/></svg></span>
+            <span class="recolhivel-nome">Alertas de Estoque</span>
+            <span class="recolhivel-contador" id="alertas-estoque-contador">…</span>
+            <span class="recolhivel-seta" aria-hidden="true"><svg class="icone"><use href="#i-seta"/></svg></span>
+        </button>
+    </h3>
+
+    <div class="recolhivel-painel" id="alertas-estoque-painel" inert>
+        <div class="recolhivel-conteudo">
+            <p class="recolhivel-resumo" id="alertas-estoque-resumo">Carregando...</p>
+            <ul class="recolhivel-lista" id="alertas-estoque"></ul>
+        </div>
+    </div>
+</section>
+            </div>
+
+            </section>
 
         </main>
 

@@ -1,5 +1,33 @@
 [
     {
+        "data": "2026-12-27",
+        "titulo": "Painel com visual novo",
+        "melhorias": [
+            "Novas cores em vinho e rosa, letra mais moderna e ícones no menu, nos cartões e nas listas",
+            "Topo do Painel com Olá e o seu nome, a data de hoje e uma arara de roupas desenhada",
+            "Gráfico das vendas dos últimos 7 dias em linha, com os valores ao lado: toque ou passe o mouse no ponto para ver o valor do dia",
+            "Cartão de estoque baixo escreve 1 item ou 2 itens corretamente"
+        ]
+    },
+    {
+        "data": "2026-12-26",
+        "titulo": "Painel com listas que abrem e fecham",
+        "melhorias": [
+            "Produtos Mais Vendidos e Últimas Vendas agora abrem e fecham como os Alertas de estoque",
+            "Cada lista mostra um contador e começa fechada, deixando o Painel mais limpo",
+            "As três listas abrem de forma independente e se atualizam ao voltar ao Painel"
+        ]
+    },
+    {
+        "data": "2026-12-24",
+        "titulo": "Tema escuro",
+        "melhorias": [
+            "Em Configurações > Aparência, escolha entre o tema claro e o escuro",
+            "A escolha fica guardada no aparelho e vale na hora, sem precisar salvar",
+            "Assinatura do sistema mais enxuta no menu e na tela de login"
+        ]
+    },
+    {
         "data": "2026-12-23",
         "titulo": "Painel mais organizado",
         "melhorias": [

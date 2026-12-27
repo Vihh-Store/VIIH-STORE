@@ -104,6 +104,42 @@ function temaNatalinoAtivo(data = new Date()) {
 
 document.body.classList.toggle("tema-natal", temaNatalinoAtivo());
 
+// TEMA ESCURO (Configurações > Aparência, cores no fim de css/painel.css)
+// A escolha fica guardada neste aparelho. O painel.html aplica o tema salvo antes de a página aparecer.
+const COR_BARRA_TEMA = { claro: "#3E1324", escuro: "#22090F" };
+
+function temaAtual() {
+    return document.documentElement.dataset.tema === "escuro" ? "escuro" : "claro";
+}
+
+function aplicarTema(tema) {
+    const escuro = tema === "escuro";
+    if (escuro) document.documentElement.dataset.tema = "escuro";
+    else delete document.documentElement.dataset.tema;
+    document.querySelector('meta[name="theme-color"]')
+        ?.setAttribute("content", escuro ? COR_BARRA_TEMA.escuro : COR_BARRA_TEMA.claro);
+    document.querySelectorAll('input[name="tema"]').forEach(opcao => {
+        opcao.checked = opcao.value === tema;
+    });
+}
+
+function salvarTema(tema) {
+    aplicarTema(tema);
+    try {
+        if (tema === "escuro") localStorage.setItem("viihTema", "escuro");
+        else localStorage.removeItem("viihTema");
+    } catch (erro) {
+        console.warn("Não foi possível guardar o tema neste aparelho:", erro);
+    }
+}
+
+aplicarTema(temaAtual());
+
+// Trocou o tema em outra aba aberta: esta acompanha
+window.addEventListener("storage", evento => {
+    if (evento.key === "viihTema") aplicarTema(evento.newValue === "escuro" ? "escuro" : "claro");
+});
+
 let produtoEmEdicao = null;
 
 // Escapa texto antes de inseri-lo em HTML (nomes, observações etc. aparecem como texto, nunca como código)
@@ -780,9 +816,127 @@ async function buscarVendasAtivas(usuarioId) {
     return { data: data && data.filter(venda => venda.status !== "cancelada"), error };
 }
 // ==========================================
-// ALERTAS DE ESTOQUE (painel principal)
-// Esgotado = quantidade zero ou menos. Estoque baixo = quantidade positiva até o estoque mínimo do produto.
+// PAINÉIS RECOLHÍVEIS DO PAINEL PRINCIPAL
+// Produtos Mais Vendidos, Últimas Vendas e Alertas de estoque seguem o mesmo modelo (painel.html):
+// bloco-<id>, botão <id>-botao, painel <id>-painel, contador <id>-contador, resumo <id>-resumo e lista <id>.
 // ==========================================
+
+// Quantos itens o Painel mostra no ranking e nas últimas vendas (os mesmos 5 de antes)
+const LIMITE_RANKING_PAINEL = 5;
+const LIMITE_ULTIMAS_VENDAS_PAINEL = 5;
+
+// Abre e fecha cada lista, de forma independente. O painel é remontado a cada volta,
+// então o clique é ligado de novo (uma vez por montagem).
+function prepararRecolhiveis() {
+    document.querySelectorAll(".recolhivel-botao").forEach(botao => {
+        const painel = document.getElementById(botao.getAttribute("aria-controls"));
+
+        if (!painel || botao.dataset.pronto) return;
+        botao.dataset.pronto = "sim";
+
+        botao.addEventListener("click", () => {
+            const abrir = botao.getAttribute("aria-expanded") !== "true";
+
+            botao.setAttribute("aria-expanded", String(abrir));
+            painel.classList.toggle("aberto", abrir);
+            painel.inert = !abrir;
+        });
+    });
+}
+
+function textoQuantidade(numero, singular, plural) {
+    return numero + " " + (numero === 1 ? singular : plural);
+}
+
+function formatarMoeda(valor) {
+    return Number(valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
+// Preenche um painel recolhível. Só troca o conteúdo: aberto continua aberto.
+function preencherRecolhivel(id, { estado, contador, rotulo, resumo, itens = [] }) {
+    const bloco = document.getElementById("bloco-" + id);
+    const lista = document.getElementById(id);
+    const campoContador = document.getElementById(id + "-contador");
+    const campoResumo = document.getElementById(id + "-resumo");
+
+    if (!bloco || !lista || !campoContador || !campoResumo) return;
+
+    bloco.dataset.estado = estado;
+    campoContador.textContent = contador;
+    if (rotulo) campoContador.setAttribute("aria-label", rotulo);
+    else campoContador.removeAttribute("aria-label");
+    campoResumo.textContent = resumo;
+    lista.replaceChildren(...itens);
+}
+
+function mostrarErroRecolhivel(id, oQue) {
+    preencherRecolhivel(id, {
+        estado: "erro",
+        contador: "!",
+        resumo: "Não foi possível carregar " + oQue + " agora. Volte ao Painel para tentar de novo."
+    });
+}
+
+// Um item de lista. Tudo entra como texto (textContent): nomes nunca viram código.
+// numeros = [{ rotulo, valor }]; sem rótulo, mostra só o valor em destaque.
+function criarItemRecolhivel({ classe = "", posicao = "", nome, detalhe = "", numeros = [], situacao = "" }) {
+    const item = document.createElement("li");
+    item.className = ("recolhivel-item " + classe).trim();
+
+    const info = document.createElement("div");
+    info.className = "item-info";
+
+    const campoNome = document.createElement("strong");
+    campoNome.className = "item-nome";
+
+    if (posicao) {
+        const campoPosicao = document.createElement("span");
+        campoPosicao.className = "item-posicao";
+        campoPosicao.textContent = posicao;
+        campoNome.appendChild(campoPosicao);
+    }
+
+    campoNome.append(nome);
+    info.appendChild(campoNome);
+
+    if (detalhe) {
+        const campoDetalhe = document.createElement("span");
+        campoDetalhe.className = "item-detalhe";
+        campoDetalhe.textContent = detalhe;
+        info.appendChild(campoDetalhe);
+    }
+
+    item.appendChild(info);
+
+    if (numeros.length > 0) {
+        const campoNumeros = document.createElement("div");
+        campoNumeros.className = "item-numeros";
+
+        numeros.forEach(({ rotulo, valor }) => {
+            const campo = document.createElement("span");
+            const numero = document.createElement("b");
+
+            numero.textContent = valor;
+            if (rotulo) campo.append(rotulo + ": ");
+            campo.appendChild(numero);
+            campoNumeros.appendChild(campo);
+        });
+
+        item.appendChild(campoNumeros);
+    }
+
+    if (situacao) {
+        const campoSituacao = document.createElement("span");
+        campoSituacao.className = "item-situacao";
+        campoSituacao.textContent = situacao;
+        item.appendChild(campoSituacao);
+    }
+
+    return item;
+}
+
+// ALERTAS DE ESTOQUE
+// Esgotado = quantidade zero ou menos. Estoque baixo = quantidade positiva até o estoque mínimo do produto.
 function classificarAlertasEstoque(produtos) {
     const prioridade = { esgotado: 0, baixo: 1 };
 
@@ -802,116 +956,412 @@ function classificarAlertasEstoque(produtos) {
         );
 }
 
-// Abre e fecha a lista. O painel é remontado a cada volta, então o clique é ligado de novo (uma vez por montagem).
-function prepararAlertasEstoque() {
-    const botao = document.getElementById("alertas-estoque-botao");
-    const painel = document.getElementById("alertas-estoque-painel");
-
-    if (!botao || !painel || botao.dataset.pronto) return;
-    botao.dataset.pronto = "sim";
-
-    botao.addEventListener("click", () => {
-        const abrir = botao.getAttribute("aria-expanded") !== "true";
-
-        botao.setAttribute("aria-expanded", String(abrir));
-        painel.classList.toggle("aberto", abrir);
-        painel.inert = !abrir;
-    });
-}
-
-function textoQuantidade(numero, singular, plural) {
-    return numero + " " + (numero === 1 ? singular : plural);
-}
-
 // alertas = lista de classificarAlertasEstoque(); null = não foi possível consultar
 function mostrarAlertasEstoque(alertas) {
     const bloco = document.getElementById("bloco-alertas-estoque");
-    const lista = document.getElementById("alertas-estoque");
-    const contador = document.getElementById("alertas-estoque-contador");
-    const resumo = document.getElementById("alertas-estoque-resumo");
-    const icone = bloco && bloco.querySelector(".alertas-estoque-icone");
-
-    if (!bloco || !lista || !contador || !resumo) return;
-
-    lista.replaceChildren();
+    const icone = bloco && bloco.querySelector(".recolhivel-icone");
 
     if (!alertas) {
-        bloco.dataset.estado = "erro";
-        contador.textContent = "!";
-        contador.removeAttribute("aria-label");
-        resumo.textContent = "Não foi possível carregar os alertas agora. Volte ao Painel para tentar de novo.";
+        mostrarErroRecolhivel("alertas-estoque", "os alertas");
         return;
     }
 
     const esgotados = alertas.filter(produto => produto.situacao === "esgotado").length;
     const baixos = alertas.length - esgotados;
 
-    bloco.dataset.estado = esgotados > 0 ? "esgotado" : baixos > 0 ? "baixo" : "ok";
-    if (icone) icone.textContent = alertas.length > 0 ? "⚠️" : "✅";
+    // Ícone do título: triângulo de alerta quando há produtos para repor, sinal de ok quando está tudo em dia
+    if (icone) {
+        const nomeIcone = alertas.length > 0 ? "alerta" : "ok";
+        icone.dataset.icone = nomeIcone;
+        icone.querySelector("use")?.setAttribute("href", "#i-" + nomeIcone);
+    }
 
-    contador.textContent = alertas.length;
-    contador.setAttribute("aria-label", textoQuantidade(alertas.length, "produto em alerta", "produtos em alerta"));
+    preencherRecolhivel("alertas-estoque", {
+        estado: esgotados > 0 ? "esgotado" : baixos > 0 ? "baixo" : "ok",
+        contador: alertas.length,
+        rotulo: textoQuantidade(alertas.length, "produto em alerta", "produtos em alerta"),
+        resumo: alertas.length === 0
+            ? "Nenhum produto em alerta. Estoque em dia."
+            : [
+                esgotados > 0 ? textoQuantidade(esgotados, "esgotado", "esgotados") : "",
+                baixos > 0 ? textoQuantidade(baixos, "com estoque baixo", "com estoque baixo") : ""
+            ].filter(Boolean).join(" · "),
+        itens: alertas.map(produto => criarItemRecolhivel({
+            classe: "alerta-" + produto.situacao,
+            nome: produto.nome || "Produto sem nome",
+            detalhe: [
+                produto.cor ? "Cor: " + produto.cor : "",
+                produto.tamanho ? "Tam.: " + produto.tamanho : ""
+            ].filter(Boolean).join(" · "),
+            numeros: [
+                { rotulo: "Atual", valor: produto.quantidade },
+                { rotulo: "Mínimo", valor: produto.minimo }
+            ],
+            situacao: produto.situacao === "esgotado" ? "Esgotado" : "Estoque baixo"
+        }))
+    });
+}
 
-    if (alertas.length === 0) {
-        resumo.textContent = "Nenhum produto em alerta. Estoque em dia.";
+// PRODUTOS MAIS VENDIDOS: produtos = [{ nome, quantidade }] já em ordem; null = não foi possível consultar
+function mostrarRankingProdutos(produtos) {
+    if (!produtos) {
+        mostrarErroRecolhivel("ranking-produtos", "o ranking");
         return;
     }
 
-    resumo.textContent = [
-        esgotados > 0 ? textoQuantidade(esgotados, "esgotado", "esgotados") : "",
-        baixos > 0 ? textoQuantidade(baixos, "com estoque baixo", "com estoque baixo") : ""
-    ].filter(Boolean).join(" · ");
+    preencherRecolhivel("ranking-produtos", {
+        estado: produtos.length > 0 ? "cheio" : "vazio",
+        contador: produtos.length,
+        rotulo: textoQuantidade(produtos.length, "produto no ranking", "produtos no ranking"),
+        resumo: produtos.length === 0 ? "Nenhuma venda registrada."
+            : produtos.length === 1 ? "O produto mais vendido, por unidades."
+            : "Os " + produtos.length + " produtos mais vendidos, por unidades.",
+        itens: produtos.map((produto, indice) => criarItemRecolhivel({
+            posicao: (indice + 1) + "º",
+            nome: produto.nome || "Produto sem nome",
+            numeros: [{ valor: textoQuantidade(produto.quantidade, "unidade", "unidades") }]
+        }))
+    });
+}
 
-    alertas.forEach(produto => {
-        const item = document.createElement("li");
-        item.className = "alerta-item alerta-" + produto.situacao;
+// ÚLTIMAS VENDAS: vendas já em ordem, da mais recente para a mais antiga; null = não foi possível consultar
+function mostrarUltimasVendas(vendas) {
+    if (!vendas) {
+        mostrarErroRecolhivel("ultimas-vendas", "as últimas vendas");
+        return;
+    }
 
-        const info = document.createElement("div");
-        info.className = "alerta-info";
-
-        const nome = document.createElement("strong");
-        nome.className = "alerta-nome";
-        nome.textContent = produto.nome || "Produto sem nome";
-        info.appendChild(nome);
-
-        const detalhes = [
-            produto.cor ? "Cor: " + produto.cor : "",
-            produto.tamanho ? "Tam.: " + produto.tamanho : ""
-        ].filter(Boolean).join(" · ");
-
-        if (detalhes) {
-            const detalhe = document.createElement("span");
-            detalhe.className = "alerta-detalhe";
-            detalhe.textContent = detalhes;
-            info.appendChild(detalhe);
-        }
-
-        const numeros = document.createElement("div");
-        numeros.className = "alerta-numeros";
-
-        [["Atual", produto.quantidade], ["Mínimo", produto.minimo]].forEach(([rotulo, valor]) => {
-            const campo = document.createElement("span");
-            const numero = document.createElement("b");
-
-            numero.textContent = valor;
-            campo.append(rotulo + ": ", numero);
-            numeros.appendChild(campo);
-        });
-
-        const situacao = document.createElement("span");
-        situacao.className = "alerta-situacao";
-        situacao.textContent = produto.situacao === "esgotado" ? "Esgotado" : "Estoque baixo";
-
-        item.append(info, numeros, situacao);
-        lista.appendChild(item);
+    preencherRecolhivel("ultimas-vendas", {
+        estado: vendas.length > 0 ? "cheio" : "vazio",
+        contador: vendas.length,
+        rotulo: textoQuantidade(vendas.length, "venda na lista", "vendas na lista"),
+        resumo: vendas.length === 0 ? "Nenhuma venda registrada."
+            : vendas.length === 1 ? "A venda mais recente."
+            : "As " + vendas.length + " vendas mais recentes.",
+        itens: vendas.map(venda => criarItemRecolhivel({
+            nome: new Date(venda.created_at).toLocaleDateString("pt-BR"),
+            detalhe: venda.forma_pagamento || "Pagamento não informado",
+            numeros: [{ valor: formatarMoeda(venda.total) }]
+        }))
     });
 }
 
 // Carregar indicadores do painel
+// ==========================================
+// BOAS-VINDAS: "Olá, Nome!" com o primeiro nome da conta e a data de hoje
+// Só lê dados (nada é gravado). Sem nome cadastrado, mostra só "Olá!".
+// ==========================================
+const DIAS_CURTOS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+const MESES_CURTOS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+
+// Ex.: "Sex, 26 de Dez de 2026"
+function dataCurtaDeHoje(agora = new Date()) {
+    return `${DIAS_CURTOS[agora.getDay()]}, ${agora.getDate()} de ${MESES_CURTOS[agora.getMonth()]} de ${agora.getFullYear()}`;
+}
+
+// Primeiro nome guardado no cadastro da conta; se não houver, o nome de exibição do perfil (quando existir)
+async function nomeParaSaudacao(user) {
+    const dados = user?.user_metadata || {};
+    let nome = [dados.nome, dados.full_name, dados.name]
+        .find(valor => typeof valor === "string" && valor.trim()) || "";
+
+    if (!nome) {
+        try {
+            const { data, error } = await supabaseClient
+                .from("perfis_usuario")
+                .select("nome_exibicao")
+                .eq("user_id", user.id)
+                .limit(1);
+            if (!error && Array.isArray(data) && typeof data[0]?.nome_exibicao === "string") {
+                nome = data[0].nome_exibicao;
+            }
+        } catch {
+            // sem perfil: segue só com a saudação
+        }
+    }
+
+    return nome.trim().split(/\s+/)[0] || "";
+}
+
+let saudacaoPedida = 0;
+
+// Escreve "Olá, Nome!" com o nome em destaque (textContent: nada de HTML vindo do banco)
+function escreverSaudacao(titulo, nome) {
+    if (!nome) {
+        titulo.textContent = "Olá!";
+        return;
+    }
+    const destaque = document.createElement("span");
+    destaque.className = "saudacao-nome";
+    destaque.textContent = nome;
+    titulo.replaceChildren("Olá, ", destaque, "!");
+}
+
+async function mostrarSaudacao(user) {
+    const dataHoje = document.getElementById("data-hoje");
+    if (dataHoje) {
+        const agora = new Date();
+        dataHoje.textContent = dataCurtaDeHoje(agora);
+        const completa = agora.toLocaleDateString("pt-BR", {
+            weekday: "long", day: "numeric", month: "long", year: "numeric"
+        });
+        dataHoje.title = completa.charAt(0).toUpperCase() + completa.slice(1);
+    }
+
+    const titulo = document.getElementById("saudacao");
+    if (!titulo) return;
+
+    if (!user) {
+        escreverSaudacao(titulo, "");
+        return;
+    }
+
+    const pedido = ++saudacaoPedida;
+    const nome = await nomeParaSaudacao(user);
+    // Só escreve se ainda for o pedido mais recente e o Painel continuar na tela
+    if (pedido !== saudacaoPedida || !titulo.isConnected) return;
+    escreverSaudacao(titulo, nome);
+}
+
+// ==========================================
+// GRÁFICO "VENDAS NOS ÚLTIMOS 7 DIAS": linha suave com área em degradê rosé
+// Usa só os totais reais de cada dia. O valor aparece ao passar o mouse, tocar ou focar o ponto.
+// ==========================================
+const SVG_NS = "http://www.w3.org/2000/svg";
+const GRAFICO_LARGURA = 700;
+const GRAFICO_ALTURA = 200;
+const GRAFICO_MARGEM_X = 24;
+const GRAFICO_MARGEM_TOPO = 18;
+const GRAFICO_MARGEM_BASE = 6;
+
+// Curva monotônica (Fritsch–Carlson): passa por todos os pontos sem "inventar" picos nem valores abaixo de zero
+function caminhoSuave(pontos) {
+    const n = pontos.length;
+    if (n === 0) return "";
+    if (n === 1) return `M${pontos[0].x},${pontos[0].y}`;
+
+    const inclinacoes = [];
+    for (let i = 0; i < n - 1; i++) {
+        inclinacoes.push((pontos[i + 1].y - pontos[i].y) / (pontos[i + 1].x - pontos[i].x));
+    }
+
+    const tangentes = pontos.map((_, i) => {
+        if (i === 0) return inclinacoes[0];
+        if (i === n - 1) return inclinacoes[n - 2];
+        const a = inclinacoes[i - 1];
+        const b = inclinacoes[i];
+        return a * b <= 0 ? 0 : (a + b) / 2;
+    });
+
+    for (let i = 0; i < n - 1; i++) {
+        if (inclinacoes[i] === 0) {
+            tangentes[i] = 0;
+            tangentes[i + 1] = 0;
+            continue;
+        }
+        const a = tangentes[i] / inclinacoes[i];
+        const b = tangentes[i + 1] / inclinacoes[i];
+        const soma = a * a + b * b;
+        if (soma > 9) {
+            const t = 3 / Math.sqrt(soma);
+            tangentes[i] = t * a * inclinacoes[i];
+            tangentes[i + 1] = t * b * inclinacoes[i];
+        }
+    }
+
+    const arredondar = valor => Math.round(valor * 100) / 100;
+    let caminho = `M${arredondar(pontos[0].x)},${arredondar(pontos[0].y)}`;
+    for (let i = 0; i < n - 1; i++) {
+        const passo = (pontos[i + 1].x - pontos[i].x) / 3;
+        caminho += ` C${arredondar(pontos[i].x + passo)},${arredondar(pontos[i].y + tangentes[i] * passo)}`
+            + ` ${arredondar(pontos[i + 1].x - passo)},${arredondar(pontos[i + 1].y - tangentes[i + 1] * passo)}`
+            + ` ${arredondar(pontos[i + 1].x)},${arredondar(pontos[i + 1].y)}`;
+    }
+    return caminho;
+}
+
+function elementoSvg(nome, atributos = {}) {
+    const elemento = document.createElementNS(SVG_NS, nome);
+    Object.entries(atributos).forEach(([chave, valor]) => elemento.setAttribute(chave, valor));
+    return elemento;
+}
+
+// Passo "redondo" para os números do eixo (1, 2, 2,5 ou 5 vezes uma potência de 10)
+function passoDoEixo(valor) {
+    if (!(valor > 0)) return 1;
+    const potencia = Math.pow(10, Math.floor(Math.log10(valor)));
+    const fracao = valor / potencia;
+    const base = fracao <= 1 ? 1 : fracao <= 2 ? 2 : fracao <= 2.5 ? 2.5 : fracao <= 5 ? 5 : 10;
+    return base * potencia;
+}
+
+// Marcas do eixo a partir da maior venda real: 0 até um pouco acima dela, em até 4 partes
+function marcasDoEixo(maior) {
+    if (!(maior > 0)) return [0];
+    const passo = passoDoEixo(maior / 4);
+    const partes = Math.max(1, Math.ceil(maior / passo - 1e-9));
+    return Array.from({ length: partes + 1 }, (_, i) => Math.round(i * passo * 100) / 100);
+}
+
+const formatoEixo = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
+
+// dias = [{ dia: "sáb.", data: "26/12", total: 120 }, ...] (do mais antigo para hoje)
+function desenharGraficoVendas(grafico, dias) {
+    if (!grafico) return;
+
+    grafico.replaceChildren();
+    grafico.classList.add("grafico-linha");
+
+    const maior = Math.max(...dias.map(item => item.total), 0);
+    const marcas = marcasDoEixo(maior);
+    const escala = marcas[marcas.length - 1] || 1;
+    const totalSemana = dias.reduce((soma, item) => soma + item.total, 0);
+    const alturaUtil = GRAFICO_ALTURA - GRAFICO_MARGEM_TOPO - GRAFICO_MARGEM_BASE;
+    const passoX = (GRAFICO_LARGURA - GRAFICO_MARGEM_X * 2) / Math.max(dias.length - 1, 1);
+
+    const pontos = dias.map((item, i) => ({
+        x: GRAFICO_MARGEM_X + passoX * i,
+        y: GRAFICO_MARGEM_TOPO + alturaUtil * (1 - item.total / escala),
+        item
+    }));
+
+    grafico.setAttribute("role", "group");
+    grafico.setAttribute("aria-label",
+        "Vendas nos últimos 7 dias: " + formatarMoeda(totalSemana) + " no total");
+
+    // Área do desenho
+    const area = document.createElement("div");
+    area.className = "grafico-area";
+
+    const svg = elementoSvg("svg", {
+        class: "grafico-svg",
+        viewBox: `0 0 ${GRAFICO_LARGURA} ${GRAFICO_ALTURA}`,
+        preserveAspectRatio: "none",
+        "aria-hidden": "true",
+        focusable: "false"
+    });
+
+    const defs = elementoSvg("defs");
+    const degrade = elementoSvg("linearGradient", { id: "grafico-degrade", x1: "0", y1: "0", x2: "0", y2: "1" });
+    degrade.append(
+        elementoSvg("stop", { offset: "0%", class: "grafico-degrade-topo" }),
+        elementoSvg("stop", { offset: "100%", class: "grafico-degrade-base" })
+    );
+    defs.appendChild(degrade);
+    svg.appendChild(defs);
+
+    // Linhas-guia na altura de cada número do eixo (sem vendas: três linhas discretas)
+    const fracoesGuia = marcas.length > 1 ? marcas.map(marca => 1 - marca / escala) : [0, 0.5, 1];
+    fracoesGuia.forEach(fracao => {
+        const y = GRAFICO_MARGEM_TOPO + alturaUtil * fracao;
+        svg.appendChild(elementoSvg("line", {
+            class: "grafico-guia",
+            x1: 0, x2: GRAFICO_LARGURA, y1: y, y2: y
+        }));
+    });
+
+    const linha = caminhoSuave(pontos);
+    const base = GRAFICO_ALTURA - GRAFICO_MARGEM_BASE;
+    const ultimo = pontos[pontos.length - 1];
+    svg.appendChild(elementoSvg("path", {
+        class: "grafico-preenchimento",
+        d: `${linha} L${ultimo.x},${base} L${pontos[0].x},${base} Z`
+    }));
+    svg.appendChild(elementoSvg("path", { class: "grafico-traco", d: linha }));
+    area.appendChild(svg);
+
+    // Caixa com o valor do dia (uma só, movida até o ponto escolhido)
+    const dica = document.createElement("div");
+    dica.className = "grafico-dica";
+    dica.setAttribute("role", "status");
+    dica.hidden = true;
+
+    let pontoAtivo = null;
+
+    function mostrarDica(botao, ponto) {
+        if (pontoAtivo && pontoAtivo !== botao) pontoAtivo.classList.remove("ativo");
+        pontoAtivo = botao;
+        botao.classList.add("ativo");
+
+        dica.replaceChildren();
+        const valor = document.createElement("strong");
+        valor.textContent = formatarMoeda(ponto.item.total);
+        const quando = document.createElement("span");
+        quando.textContent = `${ponto.item.dia} ${ponto.item.data}`;
+        dica.append(valor, quando);
+
+        const esquerda = (ponto.x / GRAFICO_LARGURA) * 100;
+        dica.style.left = esquerda + "%";
+        dica.style.top = (ponto.y / GRAFICO_ALTURA) * 100 + "%";
+        dica.dataset.lado = esquerda < 15 ? "inicio" : esquerda > 85 ? "fim" : "meio";
+        dica.hidden = false;
+    }
+
+    function esconderDica() {
+        if (pontoAtivo) pontoAtivo.classList.remove("ativo");
+        pontoAtivo = null;
+        dica.hidden = true;
+    }
+
+    pontos.forEach(ponto => {
+        const botao = document.createElement("button");
+        botao.type = "button";
+        botao.className = "grafico-ponto";
+        botao.style.left = (ponto.x / GRAFICO_LARGURA) * 100 + "%";
+        botao.style.top = (ponto.y / GRAFICO_ALTURA) * 100 + "%";
+        botao.dataset.valor = String(ponto.item.total);
+        botao.setAttribute("aria-label", `${ponto.item.dia} ${ponto.item.data}: ${formatarMoeda(ponto.item.total)}`);
+
+        botao.addEventListener("pointerenter", () => mostrarDica(botao, ponto));
+        botao.addEventListener("focus", () => mostrarDica(botao, ponto));
+        botao.addEventListener("click", () => mostrarDica(botao, ponto));
+        botao.addEventListener("blur", esconderDica);
+        area.appendChild(botao);
+    });
+
+    area.addEventListener("pointerleave", evento => {
+        if (evento.pointerType === "mouse" && !area.contains(document.activeElement)) esconderDica();
+    });
+    area.appendChild(dica);
+
+    // Dias embaixo do gráfico
+    const legenda = document.createElement("div");
+    legenda.className = "grafico-dias";
+    legenda.setAttribute("aria-hidden", "true");
+    pontos.forEach(ponto => {
+        const dia = document.createElement("span");
+        dia.style.left = (ponto.x / GRAFICO_LARGURA) * 100 + "%";
+        dia.textContent = ponto.item.dia;
+        legenda.appendChild(dia);
+    });
+
+    // Números do eixo à esquerda (em reais, tirados só das vendas reais)
+    const eixo = document.createElement("div");
+    eixo.className = "grafico-eixo";
+    eixo.setAttribute("aria-hidden", "true");
+    marcas.forEach(marca => {
+        const rotulo = document.createElement("span");
+        rotulo.style.top = ((GRAFICO_MARGEM_TOPO + alturaUtil * (1 - marca / escala)) / GRAFICO_ALTURA) * 100 + "%";
+        rotulo.textContent = formatoEixo.format(marca);
+        eixo.appendChild(rotulo);
+    });
+
+    grafico.append(eixo, area, legenda);
+
+    if (totalSemana === 0) {
+        const aviso = document.createElement("p");
+        aviso.className = "grafico-vazio";
+        aviso.textContent = "Nenhuma venda nos últimos 7 dias.";
+        grafico.appendChild(aviso);
+    }
+}
+
 async function carregarIndicadoresPainel() {
         const painelAtual = document.getElementById("vendas-hoje");
 
     if (!painelAtual) return;
+
+    mostrarSaudacao(null);
 
     const { data: { user }, error } =
         await supabaseClient.auth.getUser();
@@ -920,7 +1370,8 @@ async function carregarIndicadoresPainel() {
         console.error("Usuário não autenticado.");
         return;
     }
-    prepararAlertasEstoque();
+    mostrarSaudacao(user);
+    prepararRecolhiveis();
     // Consultar produtos cadastrados
 const { data: produtos, error: erroProdutos } =
     await buscarTodosRegistros(
@@ -930,27 +1381,30 @@ const { data: produtos, error: erroProdutos } =
     );
 if (!painelAtual.isConnected) return;
 if (erroProdutos) {
+    // Sem os produtos, só os alertas ficam sem dados; vendas, ranking e gráfico continuam
     console.error("Erro ao carregar produtos:", erroProdutos);
     mostrarAlertasEstoque(null);
-    return;
-}
+} else {
     // Atualizar total de produtos cadastrados
-const totalProdutos = document.getElementById("total-produtos");
+    const totalProdutos = document.getElementById("total-produtos");
 
-if (totalProdutos) {
-    totalProdutos.textContent = produtos.length;
-}
+    if (totalProdutos) {
+        totalProdutos.textContent = produtos.length;
+    }
+
     // Identificar produtos esgotados ou com estoque baixo
-const produtosEstoqueBaixo = classificarAlertasEstoque(produtos);
+    const produtosEstoqueBaixo = classificarAlertasEstoque(produtos);
 
-// Atualizar indicador de estoque baixo
-const estoqueBaixo = document.getElementById("estoque-baixo");
+    // Atualizar indicador de estoque baixo
+    const estoqueBaixo = document.getElementById("estoque-baixo");
 
-if (estoqueBaixo) {
-    estoqueBaixo.textContent = produtosEstoqueBaixo.length + " itens";
-}
+    if (estoqueBaixo) {
+        estoqueBaixo.textContent = textoQuantidade(produtosEstoqueBaixo.length, "item", "itens");
+    }
+
     // Exibir alertas de estoque (lista recolhível)
-mostrarAlertasEstoque(produtosEstoqueBaixo);
+    mostrarAlertasEstoque(produtosEstoqueBaixo);
+}
 // Consultar vendas registradas
 const { data: vendas, error: erroVendas } =
     await buscarVendasAtivas(user.id);
@@ -962,6 +1416,13 @@ if (vendas) {
 }
 if (erroVendas) {
     console.error("Erro ao carregar vendas:", erroVendas);
+    mostrarUltimasVendas(null);
+    mostrarRankingProdutos(null);
+    const grafico = document.getElementById("grafico-vendas");
+    if (grafico) {
+        grafico.classList.remove("grafico-linha");
+        grafico.textContent = "Não foi possível carregar o gráfico agora. Tente de novo em instantes.";
+    }
     return;
 }
     // Calcular vendas de hoje
@@ -979,11 +1440,7 @@ const totalVendasHoje = vendasHoje.reduce(
 const indicadorVendasHoje = document.getElementById("vendas-hoje");
 
 if (indicadorVendasHoje) {
-    indicadorVendasHoje.textContent =
-        totalVendasHoje.toLocaleString("pt-BR", {
-            style: "currency",
-            currency: "BRL"
-        });
+    indicadorVendasHoje.textContent = formatarMoeda(totalVendasHoje);
 }
     // Calcular vendas do mês
 const dataAtual = new Date();
@@ -1003,11 +1460,7 @@ const totalVendasMes = vendasMes.reduce(
 const indicadorVendasMes = document.getElementById("vendas-mes");
 
 if (indicadorVendasMes) {
-    indicadorVendasMes.textContent =
-        totalVendasMes.toLocaleString("pt-BR", {
-            style: "currency",
-            currency: "BRL"
-        });
+    indicadorVendasMes.textContent = formatarMoeda(totalVendasMes);
 }
     // Calcular vendas dos últimos 7 dias
 const ultimosSeteDias = [];
@@ -1032,51 +1485,17 @@ for (let i = 6; i >= 0; i--) {
         dia: dia.toLocaleDateString("pt-BR", {
             weekday: "short"
         }),
+        data: dia.toLocaleDateString("pt-BR", {
+            day: "2-digit",
+            month: "2-digit"
+        }),
         total: totalDia
     });
 }
-    // Exibir gráfico de vendas
-const graficoVendas = document.getElementById("grafico-vendas");
-
-if (graficoVendas) {
-    graficoVendas.replaceChildren();
-
-    graficoVendas.style.display = "flex";
-    graficoVendas.style.alignItems = "flex-end";
-    graficoVendas.style.justifyContent = "space-around";
-    graficoVendas.style.gap = "5px";
-
-    const maiorVenda = Math.max(
-        ...ultimosSeteDias.map(item => item.total), 1
-    );
-
-    ultimosSeteDias.forEach(item => {
-        const coluna = document.createElement("div");
-
-        coluna.style.flex = "1";
-        coluna.style.textAlign = "center";
-
-        const barra = document.createElement("div");
-
-        barra.style.height =
-            Math.max((item.total / maiorVenda) * 100, 2) + "px";
-
-        barra.style.backgroundColor = "#2563eb";
-        barra.style.borderRadius = "5px";
-
-        barra.title = item.total.toLocaleString("pt-BR", {
-            style: "currency",
-            currency: "BRL"
-        });
-
-        const legenda = document.createElement("small");
-        legenda.textContent = item.dia;
-
-        coluna.appendChild(barra);
-        coluna.appendChild(legenda);
-        graficoVendas.appendChild(coluna);
-    });
-}
+    // Exibir gráfico de vendas (linha suave; o valor de cada dia aparece ao passar o mouse ou tocar no ponto)
+desenharGraficoVendas(document.getElementById("grafico-vendas"), ultimosSeteDias);
+    // Exibir últimas vendas (já estão da mais recente para a mais antiga)
+mostrarUltimasVendas(vendas.slice(0, LIMITE_ULTIMAS_VENDAS_PAINEL));
     // Consultar itens vendidos
 const { data: itensVendidos, error: erroItens } =
     await buscarTodosRegistros(
@@ -1087,9 +1506,10 @@ const { data: itensVendidos, error: erroItens } =
 if (!painelAtual.isConnected) return;
 if (erroItens) {
     console.error("Erro ao consultar itens vendidos:", erroItens);
+    mostrarRankingProdutos(null);
     return;
 }
-    // Calcular ranking dos produtos mais vendidos
+    // Calcular ranking dos produtos mais vendidos (só vendas ativas, por unidades)
 const ranking = new Map();
 
 const idsVendasAtivas = new Set(vendas.map(venda => venda.id));
@@ -1109,58 +1529,9 @@ itensVendidos.filter(item => idsVendasAtivas.has(item.venda_id)).forEach(item =>
 
 const produtosMaisVendidos = Array.from(ranking.values())
     .sort((a, b) => b.quantidade - a.quantidade)
-    .slice(0, 5);
+    .slice(0, LIMITE_RANKING_PAINEL);
     // Exibir ranking dos produtos mais vendidos
-const rankingProdutos = document.getElementById("ranking-produtos");
-
-if (rankingProdutos) {
-    rankingProdutos.replaceChildren();
-
-    if (produtosMaisVendidos.length === 0) {
-        rankingProdutos.textContent = "Nenhuma venda registrada.";
-    } else {
-        produtosMaisVendidos.forEach((produto, indice) => {
-            const item = document.createElement("span");
-
-            item.style.display = "block";
-            item.style.marginBottom = "10px";
-
-            item.textContent =
-                (indice + 1) + "º - " +
-                produto.nome + " | " +
-                produto.quantidade + " unidades";
-
-            rankingProdutos.appendChild(item);
-        });
-    }
-}
-    // Exibir últimas vendas
-const ultimasVendas = document.getElementById("ultimas-vendas");
-
-if (ultimasVendas) {
-    ultimasVendas.replaceChildren();
-
-    if (vendas.length === 0) {
-        ultimasVendas.textContent = "Nenhuma venda registrada.";
-    } else {
-        vendas.slice(0, 5).forEach(venda => {
-            const item = document.createElement("span");
-
-            item.style.display = "block";
-            item.style.marginBottom = "10px";
-
-            item.textContent =
-                new Date(venda.created_at).toLocaleDateString("pt-BR") +
-                " | " + venda.forma_pagamento +
-                " | " + Number(venda.total).toLocaleString("pt-BR", {
-                    style: "currency",
-                    currency: "BRL"
-                });
-
-            ultimasVendas.appendChild(item);
-        });
-    }
-}
+mostrarRankingProdutos(produtosMaisVendidos);
 }
 carregarIndicadoresPainel();
 
@@ -1440,7 +1811,7 @@ if (pagina === "estoque") {
                 placeholder="Buscar por nome, cor, tamanho ou código"
                 aria-label="Buscar no estoque atual"
                 autocomplete="off"
-                style="width: 100%; min-height: 46px; padding: 11px 13px; border: 1px solid var(--cor-borda); border-radius: 8px; background: #ffffff; color: var(--cor-texto); font-size: 16px"
+                style="width: 100%; min-height: 46px; padding: 11px 13px; border: 1px solid var(--cor-borda); border-radius: 8px; background: var(--cor-branco); color: var(--cor-texto); font-size: 16px"
             >
             <div id="lista-estoque">Carregando...</div>
         </section>
@@ -2274,8 +2645,8 @@ Object.assign(modal.style, {
 const caixa = document.createElement("div");
 
 Object.assign(caixa.style, {
-    background: "#ffffff",
-    color: "#333333",
+    background: "var(--cor-branco)",
+    color: "var(--cor-texto)",
     width: "100%",
     maxWidth: "500px",
     padding: "25px",
@@ -2393,7 +2764,7 @@ function criarJanelaVenda(conteudo) {
     const cancelar = janela.querySelector("[data-cancelar]");
     // O estilo dos formulários pintaria este botão igual ao principal
     Object.assign(cancelar.style, {
-        background: "#ffffff",
+        background: "var(--cor-branco)",
         color: "var(--cor-principal)",
         border: "1px solid var(--cor-borda)"
     });
@@ -3144,6 +3515,15 @@ if (pagina === "configuracoes") {
         </section>
 
 <section class="bloco">
+  <h3>Aparência</h3>
+  <p>Escolha como o sistema aparece neste aparelho. A troca vale na hora.</p>
+  <div class="opcoes-tema" role="radiogroup" aria-label="Tema do sistema">
+    <label class="opcao-tema"><input type="radio" name="tema" value="claro"> ☀️ Claro</label>
+    <label class="opcao-tema"><input type="radio" name="tema" value="escuro"> 🌙 Escuro</label>
+  </div>
+</section>
+
+<section class="bloco">
   <h3>Segurança e Usuários</h3>
   <p>Gerencie a segurança e os acessos ao sistema.</p>
   <p>Alteração de senha e permissões de usuários serão configuradas aqui.</p>
@@ -3188,6 +3568,14 @@ formConfig.addEventListener("submit", (event) => {
     window.viihAtualizacao?.formularioSalvo(formConfig);
     alert("Configurações salvas com sucesso!");
 });
+
+    // Aparência: marca o tema em uso e troca na hora, sem precisar salvar
+    aplicarTema(temaAtual());
+    document.querySelectorAll('input[name="tema"]').forEach(opcao => {
+        opcao.addEventListener("change", () => {
+            if (opcao.checked) salvarTema(opcao.value);
+        });
+    });
 
     return;
 }
