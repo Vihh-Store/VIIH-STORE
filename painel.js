@@ -1102,10 +1102,10 @@ const CARGOS_POR_PERFIL = {
     // O perfil novo também precisa ser aceito no banco (migração própria, com autorização).
 };
 
-// Nome dentro do menu do perfil. A conta da loja (gestora) aparece como Vi Store;
+// Nome dentro do menu do perfil. A conta da loja (gestora) aparece como Vihh - Store;
 // as outras contas continuam com o nome do próprio cadastro.
 const NOME_POR_PERFIL = {
-    gestora: "Vi Store"
+    gestora: "Vihh - Store"
 };
 
 let perfilDaContaPedido = null;
@@ -1448,7 +1448,7 @@ function mostrarUltimasVendas(vendas) {
 
 // Carregar indicadores do painel
 // ==========================================
-// BOAS-VINDAS: a saudação "Olá, Vi Store" é fixa e fica em painel.html.
+// BOAS-VINDAS: a saudação "Olá, Vihh - Store" é fixa e fica em painel.html.
 // Nada aqui escreve nela: o carregamento do perfil não pode trocar o texto.
 // ==========================================
 const DIAS_CURTOS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
