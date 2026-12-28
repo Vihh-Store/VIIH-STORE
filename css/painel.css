@@ -2575,12 +2575,16 @@ html:not([data-tema="escuro"]) body.tema-natal .topo.banner-boas-vindas h2::afte
     }
 }
 
-/* PRODUTOS CADASTRADOS (aba Produtos): mesmo painel recolhível, com lista mais alta e rolagem interna */
-#lista-produtos.recolhivel-lista {
-    width: auto; max-height: min(520px, 60vh);
+/* PRODUTOS CADASTRADOS E HISTÓRICO DE VENDAS (abas Produtos, Vendas e Relatórios):
+   mesmo painel recolhível, com lista mais alta e rolagem interna */
+#lista-produtos.recolhivel-lista,
+#historico-vendas.recolhivel-lista,
+#lista-relatorios.recolhivel-lista {
+    width: auto;
+    max-height: min(520px, 60vh);
 }
 
-#lista-produtos .item-lista {
+.recolhivel-lista .item-lista {
     flex-shrink: 0;
 }
 

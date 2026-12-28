@@ -1217,13 +1217,38 @@ async function buscarVendasAtivas(usuarioId) {
 // ==========================================
 // PAINÉIS RECOLHÍVEIS
 // Produtos Mais Vendidos, Últimas Vendas e Alertas de estoque (painel.html) e
-// Produtos cadastrados (aba Produtos) seguem o mesmo modelo:
+// os montados por htmlRecolhivel (Produtos cadastrados e Histórico de vendas) seguem o mesmo modelo:
 // bloco-<id>, botão <id>-botao, painel <id>-painel, contador <id>-contador, resumo <id>-resumo e lista <id>.
 // ==========================================
 
 // Quantos itens o Painel mostra no ranking e nas últimas vendas (os mesmos 5 de antes)
 const LIMITE_RANKING_PAINEL = 5;
 const LIMITE_ULTIMAS_VENDAS_PAINEL = 5;
+
+// Painel recolhível, fechado, para as telas montadas aqui. Depois de colocar na página, chamar prepararRecolhiveis().
+function htmlRecolhivel(id, icone, titulo, carregando) {
+    return `
+        <div class="coluna-recolhiveis">
+        <section class="bloco recolhivel" id="bloco-${id}" data-estado="carregando">
+            <h3 class="recolhivel-titulo">
+                <button type="button" class="recolhivel-botao" id="${id}-botao"
+                        aria-expanded="false" aria-controls="${id}-painel">
+                    <span class="recolhivel-icone" aria-hidden="true"><svg class="icone"><use href="#i-${icone}"/></svg></span>
+                    <span class="recolhivel-nome">${titulo}</span>
+                    <span class="recolhivel-contador" id="${id}-contador">…</span>
+                    <span class="recolhivel-seta" aria-hidden="true"><svg class="icone"><use href="#i-seta"/></svg></span>
+                </button>
+            </h3>
+
+            <div class="recolhivel-painel" id="${id}-painel" inert>
+                <div class="recolhivel-conteudo">
+                    <p class="recolhivel-resumo" id="${id}-resumo">${carregando}</p>
+                    <div class="recolhivel-lista" id="${id}"></div>
+                </div>
+            </div>
+        </section>
+        </div>`;
+}
 
 // Abre e fecha cada lista, de forma independente. O painel é remontado a cada volta,
 // então o clique é ligado de novo (uma vez por montagem).
@@ -1444,6 +1469,25 @@ function mostrarUltimasVendas(vendas) {
             numeros: [{ valor: formatarMoeda(venda.total) }]
         }))
     });
+}
+
+// HISTÓRICO DE VENDAS (abas Vendas e Relatórios): total = null quando não foi possível consultar
+function mostrarHistoricoVendas(id, total, itens, falha = "") {
+    const lista = document.getElementById(id);
+    if (!lista) return;
+    const rolagem = lista.scrollTop;
+    const quantidade = textoQuantidade(total, "venda registrada", "vendas registradas");
+
+    preencherRecolhivel(id, total === null
+        ? { estado: "erro", contador: "!", resumo: falha }
+        : {
+            estado: total > 0 ? "cheio" : "vazio",
+            contador: total,
+            rotulo: quantidade,
+            resumo: total === 0 ? "Nenhuma venda registrada." : quantidade + ", da mais recente para a mais antiga.",
+            itens
+        });
+    lista.scrollTop = rolagem;
 }
 
 // Carregar indicadores do painel
@@ -1971,27 +2015,7 @@ produtoEmEdicao = null;
             </form>
         </section>
 
-        <!-- Mesmo modelo dos painéis recolhíveis do Painel; começa fechado -->
-        <div class="coluna-recolhiveis">
-        <section class="bloco recolhivel" id="bloco-lista-produtos" data-estado="carregando">
-            <h3 class="recolhivel-titulo">
-                <button type="button" class="recolhivel-botao" id="lista-produtos-botao"
-                        aria-expanded="false" aria-controls="lista-produtos-painel">
-                    <span class="recolhivel-icone" aria-hidden="true"><svg class="icone"><use href="#i-etiqueta"/></svg></span>
-                    <span class="recolhivel-nome">Produtos cadastrados</span>
-                    <span class="recolhivel-contador" id="lista-produtos-contador">…</span>
-                    <span class="recolhivel-seta" aria-hidden="true"><svg class="icone"><use href="#i-seta"/></svg></span>
-                </button>
-            </h3>
-
-            <div class="recolhivel-painel" id="lista-produtos-painel" inert>
-                <div class="recolhivel-conteudo">
-                    <p class="recolhivel-resumo" id="lista-produtos-resumo">Carregando produtos...</p>
-                    <div class="recolhivel-lista" id="lista-produtos"></div>
-                </div>
-            </div>
-        </section>
-        </div>
+        ${htmlRecolhivel("lista-produtos", "etiqueta", "Produtos cadastrados", "Carregando produtos...")}
     `;
     prepararRecolhiveis();
 
@@ -2499,13 +2523,9 @@ if (pagina === "vendas") {
             </form>
         </section>
 
-        <section class="bloco">
-            <h3>Histórico de vendas</h3>
-            <div id="historico-vendas">
-                Carregando vendas...
-            </div>
-        </section>
+        ${htmlRecolhivel("historico-vendas", "carrinho", "Histórico de vendas", "Carregando vendas...")}
     `;
+    prepararRecolhiveis();
 // CAMPO PESQUISÁVEL DE PRODUTO DA NOVA VENDA
     const buscaProdutoVenda = criarBuscaProduto({
         sufixo: "venda",
@@ -2876,30 +2896,34 @@ formularioVenda.addEventListener("submit", async (event) => {
 async function carregarHistoricoVendas() {
     const lista = document.getElementById("historico-vendas");
 
-    lista.textContent = "Carregando vendas...";
+    // A lista atual continua na tela enquanto a nova não chega, para não perder a rolagem
+    document.getElementById("historico-vendas-resumo").textContent = "Carregando vendas...";
 
     const { data: usuario } = await supabaseClient.auth.getUser();
 
+    if (!lista.isConnected) return;
     if (!usuario.user) {
-        lista.textContent = "Usuário não autenticado.";
+        mostrarHistoricoVendas("historico-vendas", null, [], "Usuário não autenticado.");
         return;
     }
 
-    const { data: vendas, error } = await supabaseClient
+    // count: total real no banco, mesmo que a consulta devolva só uma parte
+    const { data: vendas, error, count } = await supabaseClient
         .from("vendas")
-        .select("*")
+        .select("*", { count: "exact" })
         .eq("user_id", usuario.user.id)
         .eq("status", "concluida")
         .order("created_at", { ascending: false });
 
+    if (!lista.isConnected) return;
     if (error) {
         console.error(error);
-        lista.textContent = "Erro ao carregar vendas.";
+        mostrarHistoricoVendas("historico-vendas", null, [], "Erro ao carregar vendas.");
         return;
     }
 
     if (!vendas || vendas.length === 0) {
-        lista.textContent = "Nenhuma venda registrada.";
+        mostrarHistoricoVendas("historico-vendas", 0, []);
         return;
     }
 
@@ -2919,9 +2943,9 @@ async function carregarHistoricoVendas() {
         (clientes || []).map(c => [c.id, c.nome])
     );
 
-    lista.innerHTML = "";
+    if (!lista.isConnected) return;
 
-    vendas.forEach(venda => {
+    const blocos = vendas.map(venda => {
         const bloco = document.createElement("div");
         bloco.className = "item-lista";
 
@@ -3088,8 +3112,10 @@ document.body.appendChild(modal);
         acoes.appendChild(botaoExcluir);
 
         bloco.appendChild(acoes);
-        lista.appendChild(bloco);
+        return bloco;
     });
+
+    mostrarHistoricoVendas("historico-vendas", count ?? vendas.length, blocos);
 }
 
 // EDITAR E EXCLUIR VENDAS
@@ -3680,13 +3706,9 @@ if (pagina === "relatorios") {
             <div id="resultado-vendas-cor" role="status" style="margin-top: 20px"></div>
         </section>
 
-        <section class="bloco">
-            <h3>Histórico de vendas</h3>
-            <div id="lista-relatorios">
-                Carregando vendas...
-            </div>
-        </section>
+        ${htmlRecolhivel("lista-relatorios", "carrinho", "Histórico de vendas", "Carregando vendas...")}
     `;
+    prepararRecolhiveis();
 
     async function carregarRelatorios() {
 
@@ -3703,14 +3725,17 @@ if (pagina === "relatorios") {
 
         if (!user) {
             resumo.textContent = "Usuário não autenticado.";
+            mostrarHistoricoVendas("lista-relatorios", null, [], "Usuário não autenticado.");
             return;
         }
 
         // Busca paginada: o Supabase devolve no máximo 1000 linhas por consulta
         const { data: vendas, error } = await buscarVendasAtivas(user.id);
 
+        if (!lista.isConnected) return;
         if (error) {
             resumo.textContent = "Erro ao carregar relatórios.";
+            mostrarHistoricoVendas("lista-relatorios", null, [], "Erro ao carregar vendas.");
             console.error(error);
             return;
         }
@@ -3740,14 +3765,7 @@ if (pagina === "relatorios") {
             <p>Faturamento de hoje: <strong>${moeda(faturamentoHoje)}</strong></p>
         `;
 
-        if (dados.length === 0) {
-            lista.textContent = "Nenhuma venda registrada.";
-            return;
-        }
-
-        lista.innerHTML = "";
-
-        dados.forEach(venda => {
+        mostrarHistoricoVendas("lista-relatorios", dados.length, dados.map(venda => {
             const item = document.createElement("div");
             item.className = "item-lista";
 
@@ -3756,8 +3774,8 @@ if (pagina === "relatorios") {
     (venda.forma_pagamento || "Não informado") + " | " +
     moeda(Number(venda.total || 0));
 
-            lista.appendChild(item);
-        });
+            return item;
+        }));
     }
 
     // VENDAS POR COR (função vendas_por_cor do banco, em supabase/migrations)

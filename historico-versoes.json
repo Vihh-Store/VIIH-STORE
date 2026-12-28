@@ -1,6 +1,15 @@
 [
     {
         "data": "2026-12-27",
+        "tipo": "melhoria",
+        "titulo": "Histórico de vendas que abre e fecha",
+        "melhorias": [
+            "Em Vendas e em Relatórios, o Histórico de vendas começa fechado e abre pela seta",
+            "Contador com o total de vendas e rolagem dentro da própria lista"
+        ]
+    },
+    {
+        "data": "2026-12-27",
         "tipo": "novidade",
         "titulo": "Central de notificações do sistema",
         "melhorias": [
